@@ -4,13 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>People Counter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <a class="home-link" href="/">← Home</a>
-      <h1>People Counter</h1>
+      <h1>People<span class="dot" aria-hidden="true"></span>Counter</h1>
       <span class="clock" id="clock">--:--:--</span>
     </div>
     <div class="chips">
@@ -22,7 +25,8 @@
 
   <main class="layout">
     <!-- The one number -->
-    <section class="card count-card" id="count-card" aria-live="polite">
+    <section class="card note count-card" id="count-card" aria-live="polite">
+      <span class="pin" aria-hidden="true"></span>
       <div class="count-head">
         <span class="eyebrow">Count</span>
         <span class="last-change" id="last-change">No movement yet</span>
@@ -38,7 +42,8 @@
     </section>
 
     <!-- Alert status -->
-    <section class="card alert-card">
+    <section class="card note alert-card">
+      <span class="pin" aria-hidden="true"></span>
       <h2>SMS alert</h2>
       <div class="alert-status" id="alert-status">
         <span class="alert-big" id="alert-big">-</span>
@@ -51,10 +56,13 @@
 
     <!-- Live video + camera controls -->
     <section class="card video-card">
+      <span class="tape" aria-hidden="true"></span>
       <div class="video-box">
+        <span class="rec" aria-hidden="true">LIVE</span>
         <img id="video" alt="Live camera view" hidden>
         <div id="video-placeholder" class="placeholder">Camera is off</div>
       </div>
+      <p class="caption">live view: only the totals are kept, never who it was</p>
       <div class="camera-controls">
         <div class="segmented" role="radiogroup" aria-label="Camera source">
           <label><input type="radio" name="source" value="webcam" checked> Laptop webcam</label>
