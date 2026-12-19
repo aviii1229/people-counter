@@ -20,11 +20,17 @@ def setup(tmp_path):
     engine.shutdown()
 
 
-def test_page_and_static_files(setup):
+def test_pages_and_static_files(setup):
     client, _, _ = setup
-    assert b"People Counter" in client.get("/").data
-    assert client.get("/static/app.js").status_code == 200
-    assert client.get("/static/style.css").status_code == 200
+    home = client.get("/").data
+    assert b"Bring it into focus." in home and b'location.href = "/dashboard"' in home
+    assert b"/static/home/vendor/gsap.min.js" in home
+    dash = client.get("/dashboard").data
+    assert b"People Counter" in dash and b'href="/"' in dash
+    for path in ("/static/app.js", "/static/style.css",
+                 "/static/home/vendor/gsap.min.js", "/static/home/vendor/ScrollTrigger.min.js"):
+        assert client.get(path).status_code == 200, path
+    assert client.get("/lake.webp").status_code in (200, 404)  # 404 until the photo is added
 
 
 def test_status_shows_only_the_count(setup):

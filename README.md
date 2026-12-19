@@ -30,7 +30,8 @@ came out), it sends an SMS.
 | `run.py` | Starts everything. |
 | `app/engine.py` | Backend: camera → YOLO person detection → ByteTrack tracking → line counting, plus the alert timer. |
 | `app/server.py` | Backend: local web server for the dashboard (Flask + Waitress). |
-| `app/static/` | Frontend: the dashboard page (HTML/CSS/JavaScript, works offline). |
+| `app/static/home/` | Frontend: the main page (the camera story). Clicking the camera opens the dashboard. |
+| `app/static/` | Frontend: the dashboard page (HTML/CSS/JavaScript). |
 | `app/counter.py` | The count: +1 / −1 per crossing, with protection against false counts. |
 | `app/alerts.py`, `app/sms.py`, `app/config.py` | Alert rule, SMS sending, settings. |
 | `settings.json` | Your settings. Created automatically on the first run. |
@@ -71,7 +72,19 @@ in the terminal.
 
 The first camera start downloads the AI model file `yolo11n.pt` (6 MB). After that it starts quickly.
 
-## 3. Using the dashboard
+## 3. Pages
+
+| Address | Page |
+|---|---|
+| http://localhost:8000/ | **Main page.** Scroll to the end, then **click the camera** to open the counter. |
+| http://localhost:8000/dashboard | **People Counter dashboard.** "← Home" goes back to the main page. |
+
+The main page uses two photos, **`lake.webp`** and **`lake-blur.webp`** (the blurred copy).
+Put them in `app/static/home/`. Until they are there, the lens shows plain sky and water colours.
+The page's animation library (GSAP) is included in the project, so it works without internet.
+Only the handwriting fonts come from Google Fonts; without internet, standard fonts are used.
+
+## 3b. Using the dashboard
 
 1. Choose **Laptop webcam** or **Phone camera**. For a phone camera, type the address shown
    in the phone app, for example `http://192.168.1.20:8080/video` (IP Webcam) or

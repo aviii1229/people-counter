@@ -16,6 +16,7 @@ from . import config
 
 log = logging.getLogger("people_counter")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
+HOME = os.path.join(STATIC, "home")
 
 
 def create_app(engine, settings_path):
@@ -41,10 +42,20 @@ def create_app(engine, settings_path):
     def error(message, code=400, **extra):
         return jsonify(ok=False, error=message, **extra), code
 
-    # ----- page -----
+    # ----- pages -----
     @app.get("/")
-    def index():
+    def home():
+        """Main page (the camera story). Clicking the camera opens /dashboard."""
+        return send_from_directory(HOME, "index.html")
+
+    @app.get("/dashboard")
+    def dashboard():
         return send_from_directory(STATIC, "index.html")
+
+    @app.get("/<any('lake.webp', 'lake-blur.webp'):name>")
+    def home_photo(name):
+        """The main page's photos, kept in app/static/home/."""
+        return send_from_directory(HOME, name)
 
     @app.get("/static/<path:name>")
     def static_file(name):

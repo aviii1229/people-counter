@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Circle reveal camera</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root { --r: 17vmin; --cy: 55%; }   /* window radius and its vertical centre */
+@media (orientation: portrait) { :root { --r: 24vmin; --cy: 48%; } }
+body { background: #16131c; font-family: Outfit, system-ui, sans-serif; overflow-x: hidden; }
+
+/* ================= scroll scene ================= */
+.wrapper {
+  position: relative; width: 100%; height: 100vh; overflow: hidden;
+  /* studio backdrop the camera ends up on, tinted to match the photo */
+  background: radial-gradient(ellipse at 50% 45%, #4a4366 0%, #2a2538 45%, #16131c 100%);
+}
+
+/* the photo sits in a circular window that is only ever transformed (GPU, no repaints).
+   Its size and position are set by the script so the circle lines up with the camera lens. */
+.scene {
+  position: absolute; border-radius: 50%; overflow: hidden;
+  will-change: transform;
+}
+/* photo is sized to the screen by the script; the gradient carries sky and water past its edges */
+.hero, .hero-blur {
+  position: absolute; inset: 0; will-change: transform;
+  /* layers: edge blend over the photo, the photo, then flat sky/water colours taken from its edges */
+  background:
+    linear-gradient(#2b3658, transparent 12%, transparent 88%, #323341) no-repeat,
+    url(lake.webp) no-repeat,
+    linear-gradient(#2b3658 50%, #323341 50%);
+}
+.hero-blur {
+  background-image:
+    linear-gradient(#2d385b, transparent 12%, transparent 88%, #343441),
+    url(lake-blur.webp),
+    linear-gradient(#2d385b 50%, #343441 50%);
+}   /* out-of-focus copy, faded out while focusing */
+
+/* ----- first screen: paper wall with a focus-ring window ----- */
+.frame-box { position: absolute; inset: 0; perspective: 500px; perspective-origin: 50% var(--cy); z-index: 2; pointer-events: none; }
+.frame {
+  position: absolute; inset: 0; will-change: transform, opacity;
+  background:
+    radial-gradient(circle at 50% var(--cy), transparent 0 var(--r), rgba(0,0,0,.10) var(--r), transparent calc(var(--r) + 26px)),  /* soft shade inside the rim */
+    radial-gradient(circle at 50% var(--cy), transparent 0 var(--r), #f3ede4 calc(var(--r) + 1px));
+}
+.ring, .dial {   /* inner edge (r = 69.5 of 200) sits exactly on the window's edge */
+  position: absolute; left: 50%; top: var(--cy); width: calc(var(--r) * 200 / 69.5);
+  transform: translate(-50%, -50%); overflow: visible;
+}
+.dial { will-change: transform; }   /* the turning scale: rotated on the GPU */
+.dial text { font: 600 6.5px Outfit, sans-serif; fill: #f3ede4; text-anchor: middle; dominant-baseline: middle; }
+.dial line { stroke: #f3ede4; stroke-width: .8; }
+
+/* the kid, the rope and the peg: one full-screen layer drawn in screen pixels by the script.
+   It is clipped to everything OUTSIDE the ring, so the growing ring swallows the kid head first. */
+.kid-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
+.eye { transform-box: fill-box; transform-origin: center; animation: blink 4s infinite; }
+#hint { transform-box: fill-box; animation: bob 1.4s ease-in-out infinite; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes bob { 50% { transform: translateY(-3px); } }
+
+/* (4) the ring's shadow on the wall: it slides away and fades as the ring lifts toward you */
+.ring-shadow {
+  position: absolute; left: 50%; top: var(--cy); width: calc(var(--r) * 200 / 69.5); aspect-ratio: 1;
+  border-radius: 50%; will-change: transform, opacity;
+  transform: translate(-50%, -50%) translate(6px, 10px);
+  /* soft edges come from the gradient itself (a blur filter would cost every frame) */
+  background: radial-gradient(circle closest-side, transparent 0 64%, rgba(60,40,20,.12) 68%, rgba(60,40,20,.26) 73% 91%, rgba(60,40,20,.1) 96%, transparent 100%);
+}
+
+/* (5) pinned photos and sticky notes on the wall; they fly away with it */
+.wall-items > * { position: absolute; box-shadow: 0 6px 14px -6px rgba(0,0,0,.35); }
+.wall-items i { /* pin */
+  position: absolute; left: 50%; top: -5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff8a8a, #DC2839 60%, #8f1622); box-shadow: 0 2px 3px rgba(0,0,0,.35);
+}
+.polaroid { width: 122px; padding: 8px 8px 0; background: #fffdf8; }
+.polaroid div { height: 96px; }
+.polaroid span, .note { font: 600 19px/1.05 Caveat, cursive; color: #3a332c; }
+.polaroid span { display: block; padding: 6px 2px 8px; text-align: center; }
+.note { width: 108px; padding: 18px 12px 14px; }
+.p1 { left: calc(50% - var(--r) * 1.5 - 230px); top: calc(var(--cy) - 160px); transform: rotate(-7deg); }
+.p2 { left: calc(50% - var(--r) * 1.5 - 135px); top: calc(var(--cy) + 20px); transform: rotate(5deg); }
+.n1 { left: calc(50% + var(--r) * 1.5 + 40px); top: calc(var(--cy) - 175px); background: #ffe27a; transform: rotate(4deg); }
+.n2 { left: calc(50% + var(--r) * 1.5 + 175px); top: calc(var(--cy) - 70px); background: #ffb3c4; transform: rotate(-5deg); }
+.p3 { left: calc(50% + var(--r) * 1.5 + 150px); top: calc(var(--cy) + 70px); transform: rotate(-4deg); }
+.polaroid svg { display: block; width: 100%; height: 100%; }
+.note svg { display: block; width: 100%; height: 30px; margin-top: 6px; overflow: visible; }
+.p5 { left: calc(50% + var(--r) * 0.2); top: calc(var(--cy) + var(--r) * 1.42); transform: rotate(10deg) scale(.96); transform-origin: top left; }
+.p4 { left: calc(50% - var(--r) * 1.5 - 420px); top: calc(var(--cy) - 210px); transform: rotate(8deg) scale(.9); }
+.n3 { left: max(16px, calc(50% - var(--r) * 1.5 - 345px)); top: calc(var(--cy) + 80px); background: #c8ecc4; transform: rotate(-3deg); }
+.wall-items .tape { /* washi tape instead of a pin */
+  position: absolute; left: 50%; top: -9px; width: 54px; height: 16px; margin-left: -27px; padding: 0; transform: rotate(-4deg);
+  background: repeating-linear-gradient(45deg, rgba(220,40,57,.55) 0 6px, rgba(255,255,255,.55) 6px 12px); box-shadow: none;
+}
+@media (max-width: 1300px) { .p4 { display: none; } }
+@media (max-width: 1150px) { .n2 { display: none; } }
+@media (max-width: 1000px) { .p3 { display: none; } }
+@media (max-width: 900px) { .p2 { display: none; } }
+@media (max-width: 760px) { .n3 { display: none; } }
+@media (max-height: 700px) and (orientation: landscape) { .p5 { transform: rotate(10deg) scale(.74); } }
+@media (orientation: portrait) {   /* phones: one note and one photo in the empty corner beside the cat */
+  .p1, .p2, .n2, .p3, .p4, .n3 { display: none; }
+  .n1 { left: 4%; top: calc(var(--cy) + var(--r) * 1.4 + 24px); transform: rotate(-4deg) scale(.8); transform-origin: top left; }
+  .p5 { left: 30%; top: calc(var(--cy) + var(--r) * 1.4 + 12px); transform: rotate(10deg) scale(.78); }
+}
+@media (max-height: 560px) { .wall-items { display: none; } }
+
+/* (7) birds flying over the lake (inside the photo, so they zoom with it) */
+.birds { position: absolute; pointer-events: none; }
+.bird { position: absolute; left: 0; width: 16px; animation: fly 15s linear infinite; }
+.bird svg { display: block; width: 100%; overflow: visible; animation: flap .5s ease-in-out infinite alternate; transform-origin: center; }
+@keyframes fly { from { transform: translateX(-40px); } to { transform: translateX(var(--w, 1200px)); } }
+@keyframes flap { to { transform: scaleY(-.6); } }
+
+/* (1) the cat: tail sways, eyes blink */
+/* the cat keeps talking: a little bubble that pops every couple of seconds */
+#meow { transform-box: fill-box; transform-origin: 50% 100%; animation: meow 2.2s ease-in-out infinite; }
+@keyframes meow { 0%, 8% { transform: scale(0); opacity: 0; } 18% { transform: scale(1.12); opacity: 1; } 26%, 62% { transform: scale(1); opacity: 1; } 72%, 100% { transform: scale(.4); opacity: 0; } }
+#cat.leap #meow { animation: none; transform: scale(1.1); opacity: 1; }
+#catTail { transform-box: fill-box; transform-origin: 0% 100%; animation: sway 2.4s ease-in-out infinite alternate; }
+@keyframes sway { from { transform: rotate(-10deg); } to { transform: rotate(12deg); } }
+
+/* (9) scroll cue */
+.cue {
+  position: absolute; left: 50%; bottom: 2.5vh; transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 6px; font-size: 13px; color: #5a534b;
+}
+.mouse { width: 22px; height: 34px; border: 2px solid #1d1a17; border-radius: 12px; display: grid; justify-items: center; padding-top: 6px; }
+.mouse b { width: 4px; height: 7px; border-radius: 2px; background: #DC2839; animation: wheel 1.6s ease-in-out infinite; }
+@keyframes wheel { 0% { transform: translateY(0); opacity: 1; } 70% { transform: translateY(10px); opacity: 0; } 100% { opacity: 0; } }
+
+/* ===== About / Contact: flip card (adapted from Uiverse.io, ElSombrero2 "tricky-robin-67"), scoped with uv- ===== */
+.uv-modal { margin: auto; border: 0; padding: 36px 28px 18px; background: transparent; overflow: visible; color: #f3ede4; }
+.uv-modal::backdrop { background: rgba(22, 19, 28, .62); backdrop-filter: blur(3px); }
+.uv-modal[open] { display: grid; justify-items: center; gap: 14px; }
+.uv-close {
+  position: absolute; top: -8px; right: -8px; width: 44px; height: 44px; border-radius: 50%; border: 0;
+  background: #f3ede4; color: #1d1a17; font: 600 22px/1 Outfit, sans-serif; cursor: pointer;
+}
+.uv-close:focus-visible, .uv-card:focus-visible { outline: 2px solid #DC2839; outline-offset: 4px; }
+.uv-tip { font-size: 13px; opacity: .8; }
+
+.uv-card { overflow: visible; width: 190px; height: 254px; font-family: Outfit, system-ui, sans-serif; cursor: pointer; }
+.uv-content {
+  width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 300ms;
+  box-shadow: 0px 0px 10px 1px #000000ee; border-radius: 5px; position: relative;
+}
+.uv-front, .uv-back {
+  background-color: #151515; position: absolute; width: 100%; height: 100%;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 5px; overflow: hidden;
+}
+.uv-back { justify-content: center; display: flex; align-items: center; }
+.uv-back::before {
+  position: absolute; content: ' '; display: block; width: 160px; height: 160%;
+  background: linear-gradient(90deg, transparent, #ff9966, #ff9966, #ff9966, #ff9966, transparent);
+  animation: uv-rotation 5000ms infinite linear;
+}
+.uv-back-content {
+  position: absolute; width: 99%; height: 99%; background-color: #151515; border-radius: 5px; color: white;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 30px;
+}
+.uv-card:hover .uv-content, .uv-card.uv-flip .uv-content { transform: rotateY(180deg); }   /* hover, or tap / Enter */
+@keyframes uv-rotation { 0% { transform: rotateZ(360deg); } 100% { transform: rotateZ(0deg); } }
+
+.uv-front { transform: rotateY(180deg); color: white; }
+.uv-front-content {
+  position: absolute; width: 100%; height: 100%; padding: 10px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.uv-badge { background-color: #00000055; padding: 2px 10px; border-radius: 10px; backdrop-filter: blur(2px); width: fit-content; font-size: 13px; }
+.uv-description {
+  box-shadow: 0px 0px 10px 5px #00000088; width: 100%; padding: 10px;
+  background-color: #00000099; backdrop-filter: blur(5px); border-radius: 5px;
+}
+.uv-title { font-size: 11px; max-width: 100%; display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.uv-title p { width: 50%; }
+.uv-title.uv-mail { justify-content: flex-start; align-items: center; }
+.uv-title.uv-mail p { width: auto; }
+.uv-title a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.uv-footer { color: #ffffff88; margin-top: 5px; font-size: 10px; }
+.uv-copy { margin-top: 6px; font: 600 11px Outfit, sans-serif; color: #151515; background: #ff9966; border: 0; border-radius: 10px; padding: 4px 10px; cursor: pointer; }
+.uv-img { position: absolute; width: 100%; height: 100%; }
+.uv-circle {
+  width: 90px; height: 90px; border-radius: 50%; background-color: #ffbb66;
+  position: relative; filter: blur(15px); animation: uv-floating 2600ms infinite linear;
+}
+.uv-circle-bottom { background-color: #ff8866; left: 50px; top: 0px; width: 150px; height: 150px; animation-delay: -800ms; }
+.uv-circle-right { background-color: #ff2233; left: 160px; top: -80px; width: 30px; height: 30px; animation-delay: -1800ms; }
+@keyframes uv-floating { 0% { transform: translateY(0px); } 50% { transform: translateY(10px); } 100% { transform: translateY(0px); } }
+@media (prefers-reduced-motion: reduce) { .uv-back::before, .uv-circle { animation: none; } .uv-content { transition: none; } }
+
+/* words: not part of the zooming frame, they just fade */
+.intro {
+  position: absolute; inset: 0; z-index: 4; pointer-events: none; color: #1d1a17;
+  display: grid; grid-template-rows: auto 1fr; padding: 20px clamp(16px, 4vw, 48px);
+}
+.intro header { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.intro header b { font-weight: 600; font-size: 18px; }
+.intro header b span { color: #DC2839; }
+.intro nav { display: flex; gap: clamp(14px, 3vw, 32px); pointer-events: auto; }   /* (10) menu */
+.intro nav a { color: inherit; text-decoration: none; padding: 10px 0; }
+.intro nav a:hover, .intro nav a:focus-visible { color: #DC2839; }
+.intro .copy { text-align: center; margin-top: 3vh; }
+.intro h1 { font-weight: 600; font-size: clamp(30px, 5vw, 50px); line-height: 1.05; }
+.intro p { margin-top: 8px; font-size: 16px; color: #5a534b; }
+@media (max-height: 560px) { .intro .copy p { display: none; } }
+
+/* camera stage: scaled by the script around the lens centre */
+.camera-stage { position: absolute; inset: 0; z-index: 3; opacity: 0; pointer-events: none; will-change: transform, opacity; }
+
+.after {
+  min-height: 70vh; display: grid; place-items: center; color: #f3ede4;
+  font-size: clamp(28px, 5vw, 48px); font-weight: 600;
+}
+
+/* ================= the camera ================= */
+.camera {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 5px;
+  box-shadow: 0px 30px 50px -20px rgba(0,0,0,.7);
+  animation: 5s angle infinite ease-in-out;
+  pointer-events: auto; cursor: pointer;
+  --skin: #e4572e;   /* leather colour: picked at random by the script */
+  --lug: #2b2d42;    /* side strap lugs */
+}
+@media (max-width: 420px) { .camera { zoom: .8; } }
+
+.camera-top, .camera-mid, .camera-bottom { width: 360px; }
+
+.camera-top {
+  height: 60px;
+  background: linear-gradient(to right, #e2e2e2 0%, #f5f5f5 10%, #f5f5f5 90%, #e2e2e2 100%);
+  border: 1px solid #DCDCDC;
+  border-top-left-radius: 5px;
+}
+.camera-top:before {
+  display: block; content: ''; position: absolute; top: -20px; right: 0;
+  width: 210px; height: 20px;
+  background: linear-gradient(to right, #f5f5f5 0%, #f5f5f5 174px, #e2e2e2 100%);
+  border: 1px solid #DCDCDC; border-bottom: none;
+  border-top-left-radius: 5px; border-top-right-radius: 5px;
+  box-shadow: inset 0 15px 15px -15px #FDFDFD;
+}
+.camera-top .zoom {
+  position: absolute; top: -15px; left: 30px; width: 42px; height: 9px;
+  background: linear-gradient(to right, #b0b0b0 0%, #e2e2e2 30%, #e2e2e2 70%, #b0b0b0 100%);
+  border: 1px solid #A3A3A3;
+  border-top-left-radius: 3px; border-top-right-radius: 3px;
+  box-shadow: inset 0 15px 15px -15px #FDFDFD;
+}
+.camera-top .zoom:before {
+  display: block; content: ''; position: relative; top: -6px; left: 50%;
+  transform: translateX(-50%); width: 20px; height: 4px;
+  background: linear-gradient(to right, #b0b0b0 0%, #e2e2e2 50%, #b0b0b0 100%);
+  border: 1px solid #A3A3A3;
+  border-top-left-radius: 3px; border-top-right-radius: 3px;
+}
+.camera-top .zoom:after {
+  display: block; content: ''; position: relative; top: 3px; left: 50%;
+  transform: translateX(-50%); width: 46px; height: 4px;
+  background: linear-gradient(to right, #b0b0b0 0%, #e2e2e2 30%, #e2e2e2 70%, #b0b0b0 100%);
+  border: 1px solid #A3A3A3; border-bottom: none;
+  border-top-left-radius: 3px; border-top-right-radius: 3px;
+}
+.camera-top .mode-changer {
+  position: absolute; top: -20px; left: 82px; width: 60px; height: 16px;
+  background: linear-gradient(to right, #b0b0b0 0%, #e2e2e2 30%, #e2e2e2 70%, #b0b0b0 100%);
+  border: 1px solid #A3A3A3; border-radius: 3px;
+  box-shadow: inset 0 15px 15px -15px #FDFDFD;
+}
+.camera-top .mode-changer:after {
+  display: block; content: ''; position: absolute; top: 16px; left: 50%;
+  transform: translateX(-50%); width: 50px; height: 2px;
+  background: linear-gradient(to right, #b0b0b0 0%, #e2e2e2 30%, #e2e2e2 70%, #b0b0b0 100%);
+  border: 1px solid #A3A3A3; border-bottom: none;
+}
+.camera-top .sides { width: 100%; }
+.camera-top .sides:before, .camera-top .sides:after {
+  display: block; content: ''; position: absolute; top: 24px; width: 8px; height: 30px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--lug), #fff 25%) 0%, var(--lug) 50%, color-mix(in srgb, var(--lug), #000 20%) 100%);
+  border: 1px solid color-mix(in srgb, var(--lug), #000 30%); border-radius: 2px;
+  box-shadow: 0px 3px 5px -1px rgba(0,0,0,.5);
+}
+.camera-top .sides:before { left: -4px; border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
+.camera-top .sides:after { right: -4px; border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
+.camera-top .range-finder {
+  position: absolute; top: 10px; left: 105px; width: 30px; height: 20px;
+  background: #3E3C3D; border-radius: 3px; box-shadow: inset 0 0 5px 3px #333132;
+}
+.camera-top .range-finder:before {
+  display: block; content: ''; position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%); width: 12px; height: 12px;
+  background: #797878; border-radius: 100%;
+}
+.camera-top .focus {
+  position: absolute; top: -14px; left: 156px; width: 15px; height: 15px;
+  background: #3F3D3E; border-radius: 100%;
+  box-shadow: inset 0 0 4px 3px #2D2B2B, inset 0 4px 5px 0 #F5F5F5, inset 0 -3px 4px -2px #A3A2A2;
+}
+.camera-top .red {
+  position: absolute; top: 5px; left: 165px; width: 30px; height: 30px;
+  background: #DC2839; border-radius: 100%;
+}
+.camera-top .view-finder {
+  position: absolute; left: 210px; width: 48px; height: 30px;
+  background: radial-gradient(ellipse at center, #828181 0%, #403e3f 85%, #403e3f 100%);
+  border: 3px solid #312F2F; border-radius: 4px;
+  box-shadow: inset 0 8px 8px -8px #FDFDFD;
+}
+.camera-top .flash {
+  position: absolute; top: -6px; right: 20px; width: 58px; height: 46px;
+  background: radial-gradient(ellipse at center, #828181 0%, #403e3f 70%, #403e3f 100%);
+  border: 2px solid #312F2F; border-radius: 3px;
+  box-shadow: inset 0 8px 8px -8px #FDFDFD;
+}
+.camera-top .flash:before, .camera-top .flash:after {
+  display: block; content: ''; position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+}
+.camera-top .flash:before {
+  width: 90%; height: 70%;
+  background: radial-gradient(ellipse at center, #696767 0%, #1e1e1e 50%, #1e1e1e 100%);
+}
+.camera-top .flash:after {
+  width: 16px; height: 14px; background: #797979;
+  border-radius: 8px / 2px;
+}
+.camera-top .flash .light {   /* flash burst: animated with transform only (no layout) */
+  position: absolute; top: 50%; left: 50%;
+  width: 200px; height: 200px; margin: -100px 0 0 -100px;
+  background: radial-gradient(circle, #fff 0%, rgba(255,255,255,0) 70%);
+  border-radius: 100%; z-index: 2;
+  transform: scale(0);
+  animation: 1.6s flash infinite;
+}
+
+.camera-mid {
+  position: relative; height: 130px;
+  border: 1px solid color-mix(in srgb, var(--skin), #000 25%); border-top: none; border-bottom: none;
+}
+.camera-mid:before { /* leatherette: fine dot texture over the random colour */
+  content: ''; position: absolute; inset: 0;
+  background:
+    radial-gradient(rgba(0,0,0,.10) 1px, transparent 1.6px) 0 0 / 4px 4px,
+    linear-gradient(to right, color-mix(in srgb, var(--skin), #000 18%) 0%, var(--skin) 10%, var(--skin) 90%, color-mix(in srgb, var(--skin), #000 18%) 100%);
+  box-shadow: inset 0 15px 15px -15px rgba(255,255,255,.5), inset 0 -10px 12px -10px rgba(0,0,0,.4);
+  /* hole behind the lens glass so the photo shows through it */
+  -webkit-mask: radial-gradient(circle at 207.5px 57.5px, transparent 31px, #000 31.5px);
+          mask: radial-gradient(circle at 207.5px 57.5px, transparent 31px, #000 31.5px);
+}
+.camera-mid .sensor {
+  position: absolute; top: 40px; left: 105px; width: 30px; height: 30px;
+  background: #545252; border: 2px solid #545252; border-radius: 100%;
+  box-shadow: inset 0 12px 12px -10px #FDFDFD, 0 2px 5px 1px rgba(0,0,0,.3);
+}
+.camera-mid .sensor:before, .camera-mid .sensor:after {
+  display: block; content: ''; position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+}
+.camera-mid .sensor:before {
+  width: 20px; height: 20px; border-radius: 100%;
+  background: linear-gradient(to bottom, #E9E9E9 0%, #BDBDBD 100%);
+}
+.camera-mid .sensor:after {
+  width: 12px; height: 12px; background: #FAFAFA; border-radius: 100%;
+  box-shadow: 0 2px 3px 0 #747474;
+}
+.camera-mid .lens {
+  position: absolute; top: -20px; left: 130px; width: 155px; height: 155px;
+  /* centre (0–40%) is see-through glass: the photo shows in it */
+  background: radial-gradient(circle closest-side, transparent 0 40%, #1b1a1a 40%, #403e3f 46% 56%, #e9ebec 58% 62%, #b0b1b2 68%, #e8e9ea 71% 84%, #f7f8f8 85%, #787979 91%, #fff 93%);
+  border: 1px solid #B6B7B8; border-radius: 100%;
+  box-shadow: 0 7px 15px -2px rgba(0,0,0,.4), inset 0 -2px 15px -2px rgba(0,0,0,.2), inset 0 7px 15px -2px #FFF;
+}
+.camera-mid .lens:before { /* glass: highlight, blue coating, dark edge */
+  display: block; content: ''; position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%); width: 40%; height: 40%;
+  border-radius: 100%;
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,.6) 0 6%, transparent 14%),
+    radial-gradient(circle at 68% 72%, rgba(120,170,255,.22), transparent 55%),
+    radial-gradient(circle, transparent 55%, rgba(0,0,0,.6) 100%);
+}
+
+.camera-bottom {
+  height: 16px;
+  background: linear-gradient(to right, #e2e2e2 0%, #f5f5f5 10%, #f5f5f5 90%, #e2e2e2 100%);
+  border: 1px solid #DCDCDC; border-bottom: none;
+  border-bottom-left-radius: 5px; border-bottom-right-radius: 5px;
+  box-shadow: inset 0 15px 15px -15px #FDFDFD, inset 0 -12px 12px -10px #797979;
+}
+
+/* transform-only keyframes: these run on the GPU and never trigger repaints */
+@keyframes flash {
+  0%, 25%, 50%, 100% { transform: scale(0); }
+  20%, 45% { transform: scale(1); }
+}
+@keyframes angle {
+  0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
+  25%      { transform: translate(-50%, -50%) rotate(2deg); }
+  75%      { transform: translate(-50%, -50%) rotate(-2deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .camera, .camera-top .flash .light, .eye, #hint, #catTail, .bird, .bird svg, .mouse b { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrapper">
+  <div class="scene">
+    <div class="hero">
+      <!-- (7) birds: positioned by the script so they cross the screen at sky height -->
+      <div class="birds">
+        <div class="bird" style="top:41%; animation-delay:-2s"><svg viewBox="0 0 16 6"><path d="M0 4 Q4 0 8 4 Q12 0 16 4" fill="none" stroke="#1f2233" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div class="bird" style="top:44%; width:12px; animation-delay:-3.2s"><svg viewBox="0 0 16 6" style="animation-duration:.42s"><path d="M0 4 Q4 0 8 4 Q12 0 16 4" fill="none" stroke="#1f2233" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div class="bird" style="top:39.5%; width:10px; animation-delay:-3.9s"><svg viewBox="0 0 16 6" style="animation-duration:.55s"><path d="M0 4 Q4 0 8 4 Q12 0 16 4" fill="none" stroke="#1f2233" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div class="bird" style="top:47%; width:13px; animation-delay:-9s; animation-duration:19s"><svg viewBox="0 0 16 6"><path d="M0 4 Q4 0 8 4 Q12 0 16 4" fill="none" stroke="#1f2233" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+      </div>
+    </div>
+    <div class="hero-blur"></div>
+  </div>
+
+  <div class="frame-box">
+    <div class="frame">
+      <!-- (5) photographer's wall -->
+      <div class="wall-items" aria-hidden="true">
+        <figure class="polaroid p1"><i></i><div><svg viewBox="0 0 106 96" preserveAspectRatio="xMidYMid slice">
+          <defs><linearGradient id="pl1s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f5d9c"/><stop offset=".55" stop-color="#e9a59b"/><stop offset="1" stop-color="#ffd8a8"/></linearGradient>
+          <linearGradient id="pl1w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4a08f"/><stop offset="1" stop-color="#3b3f63"/></linearGradient></defs>
+          <rect width="106" height="58" fill="url(#pl1s)"/>
+          <circle cx="66" cy="52" r="10" fill="#fff1cf"/>
+          <path d="M0 58 L18 36 L30 46 L46 26 L62 44 L74 34 L94 50 L106 42 V58Z" fill="#6c6390" opacity=".75"/>
+          <path d="M0 58 L14 46 L26 52 L40 40 L56 54 L80 44 L106 56 V58Z" fill="#4a4670"/>
+          <rect y="58" width="106" height="38" fill="url(#pl1w)"/>
+          <path d="M58 62 h16 M60 67 h12 M62 72 h8 M63 77 h6" stroke="#fff1cf" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+          <path d="M8 58 v-9 l-4 9z M12 58 l-4 -13 l-4 13z" fill="#2a2c45"/>
+          <path d="M84 58 l5 -14 l5 14z M92 58 l4 -10 l4 10z" fill="#2a2c45"/>
+          <path d="M20 22 q3 -3 6 0 q3 -3 6 0 M34 14 q2 -2 4 0 q2 -2 4 0" stroke="#2a2c45" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+          <path d="M22 82 l18 0 l-4 5 h-11z" fill="#8a5a3a"/><path d="M31 82 v-10" stroke="#5b3a24" stroke-width="1.2"/><path d="M31 73 l6 6 h-6z" fill="#fffdf8"/>
+        </svg></div><span>lake, 6:04am</span></figure>
+        <figure class="polaroid p2"><i></i><div><svg viewBox="0 0 106 96" preserveAspectRatio="xMidYMid slice">
+          <defs><radialGradient id="pl2b" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#e8f4ee"/><stop offset="1" stop-color="#9fc8b8"/></radialGradient></defs>
+          <rect width="106" height="96" fill="url(#pl2b)"/>
+          <g fill="#ffffff" opacity=".7"><circle cx="16" cy="20" r="3"/><circle cx="88" cy="16" r="2"/><circle cx="92" cy="60" r="2.5"/><circle cx="12" cy="66" r="2"/></g>
+          <path d="M22 96 q0 -24 31 -24 q31 0 31 24z" fill="#f2b632"/>
+          <circle cx="53" cy="48" r="24" fill="#e9b48a"/>
+          <path d="M29 46 a24 24 0 0 1 48 0 q-12 -11 -24 -6 q-12 -6 -24 6z" fill="#3a2618"/>
+          <ellipse cx="44" cy="50" rx="2.6" ry="3" fill="#1d1a17"/><ellipse cx="62" cy="50" rx="2.6" ry="3" fill="#1d1a17"/>
+          <circle cx="38" cy="58" r="4" fill="#f08a8a" opacity=".45"/><circle cx="68" cy="58" r="4" fill="#f08a8a" opacity=".45"/>
+          <path d="M44 59 q9 10 18 0z" fill="#8c2f2f"/>
+          <g transform="translate(80 66) rotate(18)"><rect x="-5" y="-4" width="10" height="14" rx="4" fill="#e9b48a"/><rect x="-4.5" y="-18" width="3.6" height="16" rx="1.8" fill="#e9b48a"/><rect x=".9" y="-18" width="3.6" height="16" rx="1.8" fill="#e9b48a"/></g>
+        </svg></div><span>test shot #2</span></figure>
+        <p class="note n1"><i></i>pull slow → zoom in<svg viewBox="0 0 84 30" fill="none" stroke="#3a332c" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="18" cy="13" r="9"/><path d="M25 20 l7 7"/><path d="M14 13 h8 M18 9 v8"/>
+          <path d="M44 22 q10 -18 24 -8" stroke-dasharray="3 3"/><path d="M64 9 l5 5 l-7 2"/>
+          <path d="M76 6 l1.5 3 l3 1.5 l-3 1.5 l-1.5 3 l-1.5 -3 l-3 -1.5 l3 -1.5z" fill="#dc2839" stroke="none"/>
+        </svg></p>
+        <p class="note n2"><i></i>1.5× is the sweet spot!<svg viewBox="0 0 84 30" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 4 l4.4 9 l9.6 1.4 l-7 6.8 l1.6 9.6 l-8.6 -4.5 l-8.6 4.5 l1.6 -9.6 l-7 -6.8 l9.6 -1.4z" fill="#ffe27a" stroke="#3a332c" stroke-width="1.6"/>
+          <path d="M48 16 c-4 -6 -12 0 -6 6 l6 6 l6 -6 c6 -6 -2 -12 -6 -6z" fill="#dc2839"/>
+          <path d="M64 10 q6 4 12 0 M64 18 q6 4 12 0" stroke="#3a332c" stroke-width="1.6" fill="none"/>
+        </svg></p>
+        <figure class="polaroid p3"><span class="tape"></span><div><svg viewBox="0 0 100 80" preserveAspectRatio="xMidYMid slice">
+          <rect width="100" height="80" fill="#c9d6e6"/>
+          <rect x="62" y="8" width="30" height="34" rx="2" fill="#eaf2fb" stroke="#fffdf8" stroke-width="3"/><path d="M77 8 v34 M62 25 h30" stroke="#fffdf8" stroke-width="2"/>
+          <circle cx="86" cy="18" r="4" fill="#ffe27a"/>
+          <rect y="66" width="100" height="14" fill="#a9bcd4"/>
+          <circle cx="16" cy="68" r="8" fill="#e0707a"/><path d="M10 64 q6 4 12 0 M9 69 q7 3 14 -1 M24 70 q8 4 14 2" stroke="#b84f5a" stroke-width="1" fill="none"/>
+          <ellipse cx="50" cy="80" rx="34" ry="22" fill="#d9822b"/>
+          <path d="M33 34 l-3 -16 l13 9z M67 34 l3 -16 l-13 9z" fill="#d9822b"/>
+          <circle cx="50" cy="40" r="19" fill="#d9822b"/>
+          <ellipse cx="50" cy="47" rx="9" ry="6" fill="#f6dcb8"/>
+          <path d="M40 38 h7 M53 38 h7" stroke="#1d1a17" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M47.5 44 h5 l-2.5 2.5z" fill="#e0707a"/>
+          <path d="M46 50 h8" stroke="#1d1a17" stroke-width="1.4" stroke-linecap="round"/>
+        </svg></div><span>the cat, unimpressed</span></figure>
+        <figure class="polaroid p4"><i></i><div><svg viewBox="0 0 106 96" preserveAspectRatio="xMidYMid slice">
+          <defs><linearGradient id="pl4s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4a6a0"/><stop offset=".7" stop-color="#ffd9a6"/></linearGradient></defs>
+          <rect width="106" height="96" fill="url(#pl4s)"/>
+          <circle cx="24" cy="62" r="13" fill="#fff1cf" opacity=".9"/>
+          <g fill="#fff6ea" opacity=".85"><ellipse cx="18" cy="24" rx="12" ry="4"/><ellipse cx="84" cy="36" rx="14" ry="4.5"/><ellipse cx="74" cy="33" rx="7" ry="4"/></g>
+          <path d="M0 76 q26 -18 54 -4 q28 -14 52 0 V96 H0Z" fill="#7d6a9c"/>
+          <path d="M0 86 q30 -14 60 -2 q24 -8 46 -2 V96 H0Z" fill="#4e4673"/>
+          <g transform="translate(62 18)">
+            <path d="M0 22 q-16 -2 -16 -16 a16 16 0 0 1 32 0 q0 14 -16 16z" fill="#dc2839"/>
+            <path d="M0 22 q-6 -2 -6 -16 a6 16 0 0 1 12 0 q0 14 -6 16z" fill="#ffe27a"/>
+            <path d="M-13 12 L-3 26 M13 12 L3 26" stroke="#5b3a24" stroke-width=".8"/>
+            <rect x="-4" y="26" width="8" height="6" rx="1" fill="#8a5a3a"/>
+          </g>
+          <path d="M30 40 q2 -2 4 0 q2 -2 4 0 M40 48 q1.6 -1.6 3.2 0 q1.6 -1.6 3.2 0" stroke="#4e4673" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+        </svg></div><span>zoom test, 1.5×</span></figure>
+        <p class="note n3"><i></i>don't let the cat near the rope<svg viewBox="0 0 84 30" fill="none" stroke="#3a332c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 26 v-12 l3 -8 l4 5 h6 l4 -5 l3 8 v12" fill="#d9822b"/><path d="M15 18 h2 M23 18 h2 M19 22 l-1 1 M19 22 l1 1"/>
+          <path d="M40 24 q8 -16 16 0 q8 16 16 0" stroke="#8a7a66" stroke-width="2.2"/>
+          <path d="M44 6 l10 10 M54 6 l-10 10" stroke="#dc2839" stroke-width="2.4"/>
+        </svg></p>
+        <figure class="polaroid p5"><span class="tape"></span><div><svg viewBox="0 0 106 96" preserveAspectRatio="xMidYMid slice">
+          <defs><radialGradient id="pl5b" cx=".5" cy=".45" r=".75"><stop offset="0" stop-color="#fff3d6"/><stop offset="1" stop-color="#f7c6b5"/></radialGradient></defs>
+          <rect width="106" height="96" fill="url(#pl5b)"/>
+          <rect y="80" width="106" height="16" fill="#e6b48f"/>
+          <g fill="#dc2839" opacity=".8"><path d="M14 18 c-3 -4 -8 0 -4 4 l4 4 l4 -4 c4 -4 -1 -8 -4 -4z"/><path d="M90 12 c-2 -3 -6 0 -3 3 l3 3 l3 -3 c3 -3 -1 -6 -3 -3z"/><path d="M94 46 c-2 -2.5 -5 0 -2.5 2.5 l2.5 2.5 l2.5 -2.5 c2.5 -2.5 -.5 -5 -2.5 -2.5z"/></g>
+          <!-- kid -->
+          <path d="M18 96 q0 -30 22 -30 q22 0 22 30z" fill="#f2b632"/>
+          <circle cx="40" cy="46" r="17" fill="#e9b48a"/>
+          <path d="M23 44 a17 17 0 0 1 34 0 q-8 -8 -17 -4 q-9 -4 -17 4z" fill="#3a2618"/>
+          <path d="M33 47 q2 -2.5 4 0 M44 47 q2 -2.5 4 0" stroke="#1d1a17" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+          <circle cx="30" cy="53" r="3" fill="#f08a8a" opacity=".5"/><circle cx="51" cy="53" r="3" fill="#f08a8a" opacity=".5"/>
+          <path d="M35 54 q5.5 7 11 0z" fill="#8c2f2f"/>
+          <!-- cat in the kid's arms -->
+          <ellipse cx="66" cy="80" rx="16" ry="13" fill="#d9822b"/>
+          <path d="M56 54 l-1 -11 l9 6z M76 54 l1 -11 l-9 6z" fill="#d9822b"/>
+          <path d="M57.5 52 l-.5 -6 l4.5 3.5z M74.5 52 l.5 -6 l-4.5 3.5z" fill="#f2a5a0"/>
+          <circle cx="66" cy="59" r="11" fill="#d9822b"/>
+          <ellipse cx="66" cy="63" rx="5.5" ry="3.8" fill="#f6dcb8"/>
+          <path d="M60 58 q2 -2.4 4 0 M68 58 q2 -2.4 4 0" stroke="#1d1a17" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+          <path d="M64.8 61 h2.4 l-1.2 1.5z" fill="#e0707a"/>
+          <path d="M80 86 q12 -2 10 -14" stroke="#c96f22" stroke-width="4" fill="none" stroke-linecap="round"/>
+          <path d="M30 78 q14 10 36 4" stroke="#e9b48a" stroke-width="7" fill="none" stroke-linecap="round"/>
+        </svg></div><span>best friends ♥</span></figure>
+      </div>
+      <!-- (4) the ring's shadow on the wall -->
+      <div class="ring-shadow"></div>
+      <!-- zoom ring around the window; the kid's cord turns the marked part -->
+      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="81" fill="none" stroke="#1d1a17" stroke-width="23"/>
+        <circle cx="100" cy="100" r="96" fill="none" stroke="#1d1a17" stroke-width=".8"/>
+        <polygon points="96,1 104,1 100,6.5" fill="#DC2839"/>  <!-- index mark -->
+      </svg>
+      <!-- the turning scale: ticks + zoom steps (steps written by the script) -->
+      <svg class="dial" viewBox="0 0 200 200" aria-hidden="true">
+          <line x1="100.0" y1="14.5" x2="100.0" y2="8.5"/>
+          <line x1="107.6" y1="12.8" x2="108.0" y2="8.8"/>
+          <line x1="114.8" y1="15.8" x2="115.9" y2="9.9"/>
+          <line x1="122.6" y1="15.5" x2="123.7" y2="11.6"/>
+          <line x1="129.2" y1="19.7" x2="131.3" y2="14.0"/>
+          <line x1="137.0" y1="20.7" x2="138.7" y2="17.1"/>
+          <line x1="142.8" y1="26.0" x2="145.8" y2="20.8"/>
+          <line x1="150.2" y1="28.3" x2="152.5" y2="25.0"/>
+          <line x1="155.0" y1="34.5" x2="158.8" y2="29.9"/>
+          <line x1="161.9" y1="38.1" x2="164.7" y2="35.3"/>
+          <line x1="165.5" y1="45.0" x2="170.1" y2="41.2"/>
+          <line x1="171.7" y1="49.8" x2="175.0" y2="47.5"/>
+          <line x1="174.0" y1="57.2" x2="179.2" y2="54.2"/>
+          <line x1="179.3" y1="63.0" x2="182.9" y2="61.3"/>
+          <line x1="180.3" y1="70.8" x2="186.0" y2="68.7"/>
+          <line x1="184.5" y1="77.4" x2="188.4" y2="76.3"/>
+          <line x1="184.2" y1="85.2" x2="190.1" y2="84.1"/>
+          <line x1="187.2" y1="92.4" x2="191.2" y2="92.0"/>
+          <line x1="185.5" y1="100.0" x2="191.5" y2="100.0"/>
+          <line x1="187.2" y1="107.6" x2="191.2" y2="108.0"/>
+          <line x1="184.2" y1="114.8" x2="190.1" y2="115.9"/>
+          <line x1="184.5" y1="122.6" x2="188.4" y2="123.7"/>
+          <line x1="180.3" y1="129.2" x2="186.0" y2="131.3"/>
+          <line x1="179.3" y1="137.0" x2="182.9" y2="138.7"/>
+          <line x1="174.0" y1="142.7" x2="179.2" y2="145.7"/>
+          <line x1="171.7" y1="150.2" x2="175.0" y2="152.5"/>
+          <line x1="165.5" y1="155.0" x2="170.1" y2="158.8"/>
+          <line x1="161.9" y1="161.9" x2="164.7" y2="164.7"/>
+          <line x1="155.0" y1="165.5" x2="158.8" y2="170.1"/>
+          <line x1="150.2" y1="171.7" x2="152.5" y2="175.0"/>
+          <line x1="142.8" y1="174.0" x2="145.8" y2="179.2"/>
+          <line x1="137.0" y1="179.3" x2="138.7" y2="182.9"/>
+          <line x1="129.2" y1="180.3" x2="131.3" y2="186.0"/>
+          <line x1="122.6" y1="184.5" x2="123.7" y2="188.4"/>
+          <line x1="114.8" y1="184.2" x2="115.9" y2="190.1"/>
+          <line x1="107.6" y1="187.2" x2="108.0" y2="191.2"/>
+          <line x1="100.0" y1="185.5" x2="100.0" y2="191.5"/>
+          <line x1="92.4" y1="187.2" x2="92.0" y2="191.2"/>
+          <line x1="85.2" y1="184.2" x2="84.1" y2="190.1"/>
+          <line x1="77.4" y1="184.5" x2="76.3" y2="188.4"/>
+          <line x1="70.8" y1="180.3" x2="68.7" y2="186.0"/>
+          <line x1="63.0" y1="179.3" x2="61.3" y2="182.9"/>
+          <line x1="57.2" y1="174.0" x2="54.2" y2="179.2"/>
+          <line x1="49.8" y1="171.7" x2="47.5" y2="175.0"/>
+          <line x1="45.0" y1="165.5" x2="41.2" y2="170.1"/>
+          <line x1="38.1" y1="161.9" x2="35.3" y2="164.7"/>
+          <line x1="34.5" y1="155.0" x2="29.9" y2="158.8"/>
+          <line x1="28.3" y1="150.2" x2="25.0" y2="152.5"/>
+          <line x1="26.0" y1="142.8" x2="20.8" y2="145.8"/>
+          <line x1="20.7" y1="137.0" x2="17.1" y2="138.7"/>
+          <line x1="19.7" y1="129.2" x2="14.0" y2="131.3"/>
+          <line x1="15.5" y1="122.6" x2="11.6" y2="123.7"/>
+          <line x1="15.8" y1="114.8" x2="9.9" y2="115.9"/>
+          <line x1="12.8" y1="107.6" x2="8.8" y2="108.0"/>
+          <line x1="14.5" y1="100.0" x2="8.5" y2="100.0"/>
+          <line x1="12.8" y1="92.4" x2="8.8" y2="92.0"/>
+          <line x1="15.8" y1="85.2" x2="9.9" y2="84.1"/>
+          <line x1="15.5" y1="77.4" x2="11.6" y2="76.3"/>
+          <line x1="19.7" y1="70.8" x2="14.0" y2="68.7"/>
+          <line x1="20.7" y1="63.0" x2="17.1" y2="61.3"/>
+          <line x1="26.0" y1="57.2" x2="20.8" y2="54.2"/>
+          <line x1="28.3" y1="49.8" x2="25.0" y2="47.5"/>
+          <line x1="34.5" y1="45.0" x2="29.9" y2="41.2"/>
+          <line x1="38.1" y1="38.1" x2="35.3" y2="35.3"/>
+          <line x1="45.0" y1="34.5" x2="41.2" y2="29.9"/>
+          <line x1="49.8" y1="28.3" x2="47.5" y2="25.0"/>
+          <line x1="57.2" y1="26.0" x2="54.2" y2="20.8"/>
+          <line x1="63.0" y1="20.7" x2="61.3" y2="17.1"/>
+          <line x1="70.8" y1="19.7" x2="68.7" y2="14.0"/>
+          <line x1="77.4" y1="15.5" x2="76.3" y2="11.6"/>
+          <line x1="85.2" y1="15.8" x2="84.1" y2="9.9"/>
+          <line x1="92.4" y1="12.8" x2="92.0" y2="8.8"/>
+        <g id="labels"></g>
+      </svg>
+
+    </div>
+  </div>
+
+  <svg class="kid-layer" aria-label="A kid pulling a rope wound round the zoom ring">
+    <defs><clipPath id="outside"><path id="outsideRing" clip-rule="evenodd"/></clipPath></defs>
+    <g id="kidAll" clip-path="url(#outside)">
+      <!-- rope: wound round the ring from the red peg, then down through the kid's hands to a coil on the floor -->
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path id="wrap" stroke="#1d1a17" stroke-width="3"/>
+        <path id="wrapDash" stroke="#8a7a66" stroke-width="3" stroke-dasharray="4 5"/>
+        <path id="rope" stroke="#1d1a17" stroke-width="3"/>
+        <path id="ropeDash" stroke="#8a7a66" stroke-width="3" stroke-dasharray="4 5"/>
+      </g>
+      <g id="coil" fill="none" stroke="#1d1a17" stroke-width="2.5">
+        <ellipse rx="11" ry="3"/><ellipse rx="8" ry="2.2" cy="-3"/>
+      </g>
+      <circle id="peg" r="4.5" fill="#DC2839" stroke="#1d1a17" stroke-width="1.5"/>
+
+      <!-- (6) live zoom readout above the red mark -->
+      <g id="zoomRead">
+        <rect x="-40" y="-11" width="80" height="22" rx="11" fill="#1d1a17"/>
+        <text id="zoomText" y="1" fill="#f3ede4" font-size="12" font-weight="600" text-anchor="middle" dominant-baseline="middle" font-family="Outfit, sans-serif">zoom 1.00×</text>
+      </g>
+
+      <!-- (1) the cat: watches the peg, leaps away when the ring gets close -->
+      <g id="cat">
+        <ellipse cy="1" rx="20" ry="3" fill="rgba(0,0,0,.12)"/>
+        <path id="catTail" d="M12 -6 q16 -2 14 -18 q-1 -8 -7 -9" fill="none" stroke="#c96f22" stroke-width="5" stroke-linecap="round"/>
+        <ellipse cy="-16" rx="15" ry="16" fill="#d9822b"/>
+        <path d="M-12 -20 q4 2 6 0 M12 -20 q-4 2 -6 0 M-13 -12 q4 2 6 0 M13 -12 q-4 2 -6 0" stroke="#b5641d" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <ellipse cy="-12" rx="7" ry="10" fill="#f6dcb8"/>
+        <ellipse cx="-6" cy="-1.5" rx="5" ry="3" fill="#f6dcb8"/>
+        <ellipse cx="6" cy="-1.5" rx="5" ry="3" fill="#f6dcb8"/>
+        <g id="catHead">
+          <path d="M-11 -42 l-1 -13 l10 7z M11 -42 l1 -13 l-10 7z" fill="#d9822b"/>
+          <path d="M-9.5 -44 l-.6 -7 l5 4z M9.5 -44 l.6 -7 l-5 4z" fill="#f2a5a0"/>
+          <circle cy="-38" r="12.5" fill="#d9822b"/>
+          <path d="M-4 -49 l1 4 M0 -50 v4.5 M4 -49 l-1 4" stroke="#b5641d" stroke-width="1.6" stroke-linecap="round"/>
+          <ellipse cy="-33" rx="6.5" ry="4.5" fill="#f6dcb8"/>
+          <g id="catEyes" fill="#1d1a17">
+            <ellipse class="eye" cx="-4.5" cy="-39" rx="1.7" ry="2.2"/>
+            <ellipse class="eye" cx="4.5" cy="-39" rx="1.7" ry="2.2"/>
+          </g>
+          <path d="M-1.5 -35 h3 l-1.5 1.8z" fill="#e0707a"/>
+          <path d="M0 -33.2 q-1.5 2 -3.5 1 M0 -33.2 q1.5 2 3.5 1" stroke="#1d1a17" stroke-width=".9" fill="none" stroke-linecap="round"/>
+        </g>
+        <g id="meowPos">
+          <g id="meow">
+            <rect id="meowBox" x="0" y="0" width="46" height="21" rx="10.5" fill="#fffdf8" stroke="#1d1a17" stroke-width="1.3"/>
+            <path id="meowTail" d="M8 20.4 l-3 8 l10 -8z" fill="#fffdf8" stroke="#1d1a17" stroke-width="1.2" stroke-linejoin="round"/>
+            <rect id="meowCover" x="6" y="17.5" width="10" height="3" fill="#fffdf8"/>
+            <text id="meowText" x="23" y="11.2" fill="#1d1a17" font-size="14" font-weight="600" text-anchor="middle" dominant-baseline="middle" font-family="Caveat, cursive">meow</text>
+          </g>
+        </g>
+      </g>
+
+      <g id="kidG">
+        <!-- the kid; flipped by the script to stand on whichever side has room -->
+        <g id="body">
+          <ellipse cx="40" cy="190" rx="30" ry="4" fill="rgba(0,0,0,.12)"/>  <!-- shadow on the floor -->
+          <!-- (2) the step stool -->
+          <g fill="#a8693a">
+            <rect x="20" y="171" width="40" height="6" rx="2"/>
+            <path d="M24 177 l-3 13 h4 l3 -13z M56 177 l3 13 h-4 l-3 -13z"/>
+          </g>
+          <rect x="23" y="181" width="34" height="2.5" fill="#8c552d"/>
+          <!-- (2) dust puffs at the stool's feet, one with every pull -->
+          <g id="puffL" fill="#d8cbb8"><circle r="3"/><circle cx="-4" cy="1" r="2.2"/><circle cx="3.5" cy="-1.5" r="2"/></g>
+          <g id="puffR" fill="#d8cbb8"><circle r="3"/><circle cx="4" cy="1" r="2.2"/><circle cx="-3.5" cy="-1.5" r="2"/></g>
+          <g fill="none" stroke="#2f4a7a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+            <polyline id="legL" points="34,126 33,147 31,163"/>
+            <polyline id="legR" points="46,126 47,147 49,163"/>
+          </g>
+          <ellipse cx="29" cy="168" rx="8" ry="4" fill="#1d1a17"/>
+          <ellipse cx="51" cy="168" rx="8" ry="4" fill="#1d1a17"/>
+          <g id="upper">
+            <rect x="25" y="92" width="30" height="38" rx="10" fill="#f2b632"/>
+            <rect x="25" y="118" width="30" height="12" rx="4" fill="#2f4a7a"/>
+            <g stroke="#e9b48a" stroke-width="7" stroke-linecap="round">
+              <line id="armL" x1="29" y1="98" x2="60" y2="40"/>
+              <line id="armR" x1="51" y1="98" x2="60" y2="96"/>
+            </g>
+            <circle cx="40" cy="74" r="16" fill="#e9b48a"/>
+            <path d="M24 72 a16 16 0 0 1 32 0 q-8 -7 -16 -4 q-8 -4 -16 4z" fill="#3a2618"/>
+            <ellipse class="eye" cx="38" cy="75" rx="1.8" ry="1.8" fill="#1d1a17"/>
+            <ellipse class="eye" cx="48" cy="75" rx="1.8" ry="1.8" fill="#1d1a17"/>
+            <path id="mouth" d="M38 82 q5 4 10 0" fill="none" stroke="#1d1a17" stroke-width="1.6" stroke-linecap="round"/>
+          </g>
+        </g>
+        <!-- (3) speech bubble: what the kid says changes as you scroll -->
+        <g id="hintPos">
+          <g id="hint">
+            <rect id="hintBox" x="0" y="0" width="40" height="18" rx="9" fill="#1d1a17"/>
+            <path id="hintTail" d="M14 17 l2 8 l6 -8z" fill="#1d1a17"/>
+            <text id="hintText" x="20" y="9.5" fill="#f3ede4" font-size="9" font-weight="600" text-anchor="middle" dominant-baseline="middle" font-family="Outfit, sans-serif">pull!</text>
+          </g>
+        </g>
+      </g>
+    </g>
+  </svg>
+
+  <div class="intro">
+    <header><b>pin<span>●</span>hole</b>
+      <nav aria-label="Main"><a href="#about" data-open="aboutDialog">About</a><a href="#contact" data-open="contactDialog">Contact</a></nav>
+    </header>
+    <div class="copy">
+      <h1>Bring it into focus.</h1>
+      <p>Scroll to help the kid pull the zoom ring.</p>
+    </div>
+    <div class="cue" aria-hidden="true"><span class="mouse"><b></b></span>scroll</div>
+  </div>
+
+  <div class="camera-stage">
+    <!-- People Counter link: clicking the camera opens the dashboard (/dashboard) -->
+    <div class="camera" title="Open the People Counter">
+      <div class="camera-top">
+        <div class="zoom"></div>
+        <div class="mode-changer"></div>
+        <div class="sides"></div>
+        <div class="range-finder"></div>
+        <div class="focus"></div>
+        <div class="red"></div>
+        <div class="view-finder"></div>
+        <div class="flash"><div class="light"></div></div>
+      </div>
+      <div class="camera-mid">
+        <div class="sensor"></div>
+        <div class="lens"></div>
+      </div>
+      <div class="camera-bottom"></div>
+    </div>
+  </div>
+</div>
+
+<section class="after">Say cheese.</section>
+
+<!-- About and Contact open as pop-ups holding the flip card -->
+<dialog class="uv-modal" id="aboutDialog" aria-label="About">
+  <button class="uv-close" type="button" aria-label="Close">×</button>
+    <div class="uv-card" tabindex="0" role="button" aria-label="About: flip the card">
+      <div class="uv-content">
+        <div class="uv-back">
+          <div class="uv-back-content">
+            <svg stroke="#ffffff" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50" height="50px" width="50px" fill="#ffffff" aria-hidden="true"><path d="M20.84375 0.03125C20.191406 0.0703125 19.652344 0.425781 19.21875 1.53125C18.988281 2.117188 18.5 3.558594 18.03125 4.9375C17.792969 5.636719 17.570313 6.273438 17.40625 6.75C17.390625 6.796875 17.414063 6.855469 17.40625 6.90625C17.398438 6.925781 17.351563 6.949219 17.34375 6.96875L17.25 7.25C18.566406 7.65625 19.539063 8.058594 19.625 8.09375C22.597656 9.21875 28.351563 11.847656 33.28125 16.78125C38.5 22 41.183594 28.265625 42.09375 30.71875C42.113281 30.761719 42.375 31.535156 42.75 32.84375C42.757813 32.839844 42.777344 32.847656 42.78125 32.84375C43.34375 32.664063 44.953125 32.09375 46.3125 31.625C47.109375 31.351563 47.808594 31.117188 48.15625 31C49.003906 30.714844 49.542969 30.292969 49.8125 29.6875C50.074219 29.109375 50.066406 28.429688 49.75 27.6875C49.605469 27.347656 49.441406 26.917969 49.25 26.4375C47.878906 23.007813 45.007813 15.882813 39.59375 10.46875C33.613281 4.484375 25.792969 1.210938 22.125 0.21875C21.648438 0.0898438 21.234375 0.0078125 20.84375 0.03125 Z M 16.46875 9.09375L0.0625 48.625C-0.09375 48.996094 -0.00390625 49.433594 0.28125 49.71875C0.472656 49.910156 0.738281 50 1 50C1.128906 50 1.253906 49.988281 1.375 49.9375L40.90625 33.59375C40.523438 32.242188 40.222656 31.449219 40.21875 31.4375C39.351563 29.089844 36.816406 23.128906 31.875 18.1875C27.035156 13.34375 21.167969 10.804688 18.875 9.9375C18.84375 9.925781 17.8125 9.5 16.46875 9.09375 Z M 17 16C19.761719 16 22 18.238281 22 21C22 23.761719 19.761719 26 17 26C15.140625 26 13.550781 24.972656 12.6875 23.46875L15.6875 16.1875C16.101563 16.074219 16.550781 16 17 16 Z M 31 22C32.65625 22 34 23.34375 34 25C34 25.917969 33.585938 26.730469 32.9375 27.28125L32.90625 27.28125C33.570313 27.996094 34 28.949219 34 30C34 32.210938 32.210938 34 30 34C27.789063 34 26 32.210938 26 30C26 28.359375 26.996094 26.960938 28.40625 26.34375L28.3125 26.3125C28.117188 25.917969 28 25.472656 28 25C28 23.34375 29.34375 22 31 22 Z M 21 32C23.210938 32 25 33.789063 25 36C25 36.855469 24.710938 37.660156 24.25 38.3125L20.3125 39.9375C18.429688 39.609375 17 37.976563 17 36C17 33.789063 18.789063 32 21 32 Z M 9 34C10.65625 34 12 35.34375 12 37C12 38.65625 10.65625 40 9 40C7.902344 40 6.960938 39.414063 6.4375 38.53125L8.25 34.09375C8.488281 34.03125 8.742188 34 9 34Z"/></svg>
+            <strong>Hover Me</strong>
+          </div>
+        </div>
+        <div class="uv-front">
+          <div class="uv-img">
+            <div class="uv-circle"></div>
+            <div class="uv-circle uv-circle-right"></div>
+            <div class="uv-circle uv-circle-bottom"></div>
+          </div>
+          <div class="uv-front-content">
+            <small class="uv-badge">About</small>
+            <div class="uv-description">
+              <div class="uv-title">
+                <p><strong>People Counter</strong></p>
+                <svg height="15px" width="15px" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g fill="#20c997"><g transform="scale(8,8)"><path d="M25,27l-9,-6.75l-9,6.75v-23h18z"/></g></g></svg>
+              </div>
+              <p class="uv-footer">by Avi</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  <p class="uv-tip">Hover or tap the card</p>
+</dialog>
+<dialog class="uv-modal" id="contactDialog" aria-label="Contact">
+  <button class="uv-close" type="button" aria-label="Close">×</button>
+    <div class="uv-card" tabindex="0" role="button" aria-label="Contact: flip the card">
+      <div class="uv-content">
+        <div class="uv-back">
+          <div class="uv-back-content">
+            <svg stroke="#ffffff" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50" height="50px" width="50px" fill="#ffffff" aria-hidden="true"><path d="M20.84375 0.03125C20.191406 0.0703125 19.652344 0.425781 19.21875 1.53125C18.988281 2.117188 18.5 3.558594 18.03125 4.9375C17.792969 5.636719 17.570313 6.273438 17.40625 6.75C17.390625 6.796875 17.414063 6.855469 17.40625 6.90625C17.398438 6.925781 17.351563 6.949219 17.34375 6.96875L17.25 7.25C18.566406 7.65625 19.539063 8.058594 19.625 8.09375C22.597656 9.21875 28.351563 11.847656 33.28125 16.78125C38.5 22 41.183594 28.265625 42.09375 30.71875C42.113281 30.761719 42.375 31.535156 42.75 32.84375C42.757813 32.839844 42.777344 32.847656 42.78125 32.84375C43.34375 32.664063 44.953125 32.09375 46.3125 31.625C47.109375 31.351563 47.808594 31.117188 48.15625 31C49.003906 30.714844 49.542969 30.292969 49.8125 29.6875C50.074219 29.109375 50.066406 28.429688 49.75 27.6875C49.605469 27.347656 49.441406 26.917969 49.25 26.4375C47.878906 23.007813 45.007813 15.882813 39.59375 10.46875C33.613281 4.484375 25.792969 1.210938 22.125 0.21875C21.648438 0.0898438 21.234375 0.0078125 20.84375 0.03125 Z M 16.46875 9.09375L0.0625 48.625C-0.09375 48.996094 -0.00390625 49.433594 0.28125 49.71875C0.472656 49.910156 0.738281 50 1 50C1.128906 50 1.253906 49.988281 1.375 49.9375L40.90625 33.59375C40.523438 32.242188 40.222656 31.449219 40.21875 31.4375C39.351563 29.089844 36.816406 23.128906 31.875 18.1875C27.035156 13.34375 21.167969 10.804688 18.875 9.9375C18.84375 9.925781 17.8125 9.5 16.46875 9.09375 Z M 17 16C19.761719 16 22 18.238281 22 21C22 23.761719 19.761719 26 17 26C15.140625 26 13.550781 24.972656 12.6875 23.46875L15.6875 16.1875C16.101563 16.074219 16.550781 16 17 16 Z M 31 22C32.65625 22 34 23.34375 34 25C34 25.917969 33.585938 26.730469 32.9375 27.28125L32.90625 27.28125C33.570313 27.996094 34 28.949219 34 30C34 32.210938 32.210938 34 30 34C27.789063 34 26 32.210938 26 30C26 28.359375 26.996094 26.960938 28.40625 26.34375L28.3125 26.3125C28.117188 25.917969 28 25.472656 28 25C28 23.34375 29.34375 22 31 22 Z M 21 32C23.210938 32 25 33.789063 25 36C25 36.855469 24.710938 37.660156 24.25 38.3125L20.3125 39.9375C18.429688 39.609375 17 37.976563 17 36C17 33.789063 18.789063 32 21 32 Z M 9 34C10.65625 34 12 35.34375 12 37C12 38.65625 10.65625 40 9 40C7.902344 40 6.960938 39.414063 6.4375 38.53125L8.25 34.09375C8.488281 34.03125 8.742188 34 9 34Z"/></svg>
+            <strong>Hover Me</strong>
+          </div>
+        </div>
+        <div class="uv-front">
+          <div class="uv-img">
+            <div class="uv-circle"></div>
+            <div class="uv-circle uv-circle-right"></div>
+            <div class="uv-circle uv-circle-bottom"></div>
+          </div>
+          <div class="uv-front-content">
+            <small class="uv-badge">Contact</small>
+            <div class="uv-description">
+              <div class="uv-title uv-mail">
+                <svg width="18" height="18" viewBox="0 0 48 48" aria-label="Gmail" role="img"><path fill="#4caf50" d="M45,16.2l-5,2.75l-5,4.75L35,40h7c1.657,0,3-1.343,3-3V16.2z"/><path fill="#1e88e5" d="M3,16.2l3.614,1.71L13,23.7V40H6c-1.657,0-3-1.343-3-3V16.2z"/><polygon fill="#e53935" points="35,11.2 24,19.45 13,11.2 12,17 13,23.7 24,31.95 35,23.7 36,17"/><path fill="#c62828" d="M3,12.298V16.2l10,7.5V11.2L9.876,8.859C9.132,8.301,8.228,8,7.298,8h0C4.924,8,3,9.924,3,12.298z"/><path fill="#fbc02d" d="M45,12.298V16.2l-10,7.5V11.2l3.124-2.341C38.868,8.301,39.772,8,40.702,8h0C43.076,8,45,9.924,45,12.298z"/></svg>
+                <p><strong><a href="mailto:aviral9b19@gmail.com">aviral9b19@gmail.com</a></strong></p>
+              </div>
+              <p class="uv-footer">Say hi on Gmail</p>
+              <button class="uv-copy" type="button">Copy address</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  <p class="uv-tip">Hover or tap the card</p>
+</dialog>
+
+<!-- GSAP 3.12.5, served from this project so the page also works without internet -->
+<script src="/static/home/vendor/gsap.min.js"></script>
+<script src="/static/home/vendor/ScrollTrigger.min.js"></script>
+<script>
+{
+  gsap.registerPlugin(ScrollTrigger);
+
+  const wrap = document.querySelector(".wrapper");
+  const stage = document.querySelector(".camera-stage");
+  const camera = document.querySelector(".camera");
+  const lens = document.querySelector(".lens");
+  const scene = document.querySelector(".scene");
+  const heroes = document.querySelectorAll(".hero, .hero-blur");
+
+  /* ---- random camera colours (a new one on every visit) ---- */
+  const colours = [
+    ["#e4572e", "#2b2d42"], ["#2a9d8f", "#1f3b44"], ["#f2b632", "#3a2618"],
+    ["#4361ee", "#1d1a17"], ["#e76f9a", "#5a2a3c"], ["#7fb069", "#2f3e2a"],
+    ["#9b5de5", "#2c1a40"], ["#1d1a17", "#c0392b"], ["#f4a261", "#264653"]
+  ];
+  let pick = -1;
+  const recolour = () => {
+    let i; do { i = Math.floor(Math.random() * colours.length); } while (i === pick);
+    pick = i;
+    camera.style.setProperty("--skin", colours[i][0]);
+    camera.style.setProperty("--lug", colours[i][1]);
+  };
+  recolour();
+
+  /* ---- People Counter link: clicking the camera opens the dashboard ----
+     Only once the camera is on screen: before that it is invisible but still covers the page. */
+  const openCounter = () => {
+    if (gsap.getProperty(stage, "opacity") < 0.95) return;
+    location.href = "/dashboard";
+  };
+  camera.setAttribute("role", "link");
+  camera.setAttribute("tabindex", "0");
+  camera.setAttribute("aria-label", "Open the People Counter");
+  camera.addEventListener("click", openCounter);
+  camera.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCounter(); } });
+
+  /* ---- lens geometry ----
+     cx, cy : lens centre on screen     glass : radius of the see-through glass
+     far    : distance to the farthest screen corner (window radius when it fills the screen) */
+  let cx = 0, cy = 0, glass = 30, far = 1000, kMax = 3;
+  const pull = { t: 1 };   // 1 = inside the lens (photo fills screen), 0 = camera at normal size
+
+  const render = () => {
+    const s = Math.exp(pull.t * kMax);                         // even-speed zoom
+    stage.style.transform = `scale(${s})`;
+    scene.style.transform = `scale(${(glass * s) / far})`;     // window shrinks in step with the lens
+  };
+
+  const measure = () => {
+    const keep = stage.style.transform;
+    stage.style.transform = "none";
+    camera.style.animation = "none";
+    const w = wrap.getBoundingClientRect(), l = lens.getBoundingClientRect(), c = camera.getBoundingClientRect();
+    cx = l.left + l.width / 2 - w.left;
+    cy = l.top + l.height / 2 - w.top;
+    glass = (l.width / 2) * 0.40;
+    // the camera wobbles around its lens, so the photo never slips out of the glass
+    camera.style.transformOrigin = `${l.left + l.width / 2 - c.left}px ${l.top + l.height / 2 - c.top}px`;
+    camera.style.animation = "";
+    stage.style.transform = keep;
+    stage.style.transformOrigin = `${cx}px ${cy}px`;
+
+    far = Math.hypot(Math.max(cx, w.width - cx), Math.max(cy, w.height - cy)) * 1.03;
+    kMax = Math.log(far / glass);
+    // circular window centred on the lens; the photo fills it
+    Object.assign(scene.style, { left: `${cx - far}px`, top: `${cy - far}px`, width: `${far * 2}px`, height: `${far * 2}px` });
+    const iw = Math.max(w.width, w.height * 16 / 9, far * 2), ih = iw * 9 / 16;   // cover the screen and the window's width
+    const x = far - cx + (w.width - iw) / 2, y = far - cy + (w.height - ih) / 2;
+    // birds fly across the screen area of the photo
+    const birds = document.querySelector(".birds");
+    Object.assign(birds.style, { left: `${far - cx}px`, top: `${far - cy}px`, width: `${w.width}px`, height: `${w.height}px` });
+    birds.style.setProperty("--w", `${w.width + 40}px`);
+    heroes.forEach(h => {
+      h.style.backgroundSize = `${iw}px ${ih}px, ${iw}px ${ih}px, 100% 100%`;
+      h.style.backgroundPosition = `${x}px ${y}px, ${x}px ${y}px, 0 0`;
+    });
+      };
+
+  /* ---- the kid, the rope and the turning ring ----
+     The rope is wound round the ring's outer edge and pinned to a red peg. The kid pulls it
+     hand over hand for the whole opening, and every bit of rope pulled turns the ring by exactly
+     that much (angle = rope length / ring radius). */
+  const $ = q => document.querySelector(q);
+  const frame = $(".frame"), dial = $(".dial"), layer = $(".kid-layer");
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const zooms = ["1×", "1.25", "1.5×", "2", "3", "4", "6", "8×"];
+  const CYCLES = 3, STROKE = 56, TOP = 40;   // hand-over-hand pulls; each hand pulls 56 units per stroke
+  let G = {};                                // geometry in screen pixels
+  const kp = { p: 0 };                       // 0 → 1 over the pull + opening
+  const idle = { v: 0 };                     // (8) little tugs while nobody is scrolling
+  const ZV = [1, 1.25, 1.5, 2, 3, 4, 6, 8];
+  const says = [[0.015, "pull!"], [0.3, "heave-ho!"], [0.55, "it's turning!"], [0.8, "almost there!"], [2, "wheee!"]];
+  let said = "";
+  const meows = ["meow", "meow meow", "mrrp?", "meow!"]; let meowI = 0, meowSide = "";
+  const setMeow = t => {
+    $("#meowText").textContent = t;
+    const w = 16 + t.length * 7;
+    $("#meowBox").setAttribute("width", w.toFixed(1)); $("#meowText").setAttribute("x", (w / 2).toFixed(1));
+    $("#meow").dataset.w = w;
+  };
+  // bubble's own tail points back at the cat's head; dir = which side of the cat it floats on
+  const layMeow = dir => {
+    const w = +$("#meow").dataset.w || 36;
+    const x = dir > 0 ? 6 : -6 - w;
+    const tx = dir > 0 ? 6 : w - 15;
+    $("#meowTail").setAttribute("d", dir > 0 ? `M${tx} 20.4 l-3 8 l10 -8z` : `M${tx} 20.4 l12 8 l-3 -8z`);
+    $("#meowCover").setAttribute("x", tx - (dir > 0 ? 0 : 0) + (dir > 0 ? 0.5 : -0.5));
+    $("#meowPos").setAttribute("transform", `translate(${x.toFixed(1)} -82)`);
+  };
+  setMeow(meows[0]);
+  $("#meow").addEventListener("animationiteration", () => {
+    if ($("#cat").classList.contains("leap")) return;
+    meowI = (meowI + 1) % meows.length; setMeow(meows[meowI]);
+    layMeow(G.catX > G.cordX + G.side * 20 * G.k ? 1 : -1);
+  });
+
+  const placeKid = () => {
+    const W = wrap.clientWidth, H = wrap.clientHeight, vmin = Math.min(W, H) / 100;
+    const r = parseFloat(css("--r")) * vmin, cy = parseFloat(css("--cy")) / 100 * H, cx = W / 2;
+    const R0 = r * 92.5 / 69.5;                          // outer edge of the black ring
+    const kidH = Math.min(230, 0.38 * H), k = kidH / 192, kidTop = H - 0.05 * H - kidH;   // kid + stool = 192 units
+    const side = cx + R0 + 45 * k < W - 6 ? 1 : -1;      // right side if it fits, else left
+    const cordX = cx + side * R0;
+    const total = CYCLES * 2 * STROKE * k;               // rope pulled over the whole sequence (px)
+    // the cat sits beyond the kid if there's room, else under the ring on the other side of the rope
+    const cs = k * 0.9, outer = side > 0 ? cordX + (42 * k + 46 * cs) < W - 4 : cordX - (42 * k + 46 * cs) > 4;
+    const catX = outer ? cordX + side * (42 * k + 24 * cs) : cordX - side * 34 * k;
+    G = { W, H, cx, cy, R0, k, kidTop, side, cordX, floorY: kidTop + 190 * k, cs, catX, catDir: outer ? side : -side,
+          tan: side * Math.PI / 2, pegStart: side * Math.PI / 2 - side * (total / R0 + 0.3) };
+    layer.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    // the "best friends" photo hangs on the far side of the kid (past the cat), standing on the floor line
+    const p5 = $(".p5");
+    const p3 = $(".p3");
+    p5.style.left = p5.style.top = p3.style.left = "";
+    if (!matchMedia("(orientation: portrait)").matches) {
+      const sc = H <= 700 ? 0.74 : 0.96, pw = p5.offsetWidth * sc, ph = p5.offsetHeight * sc;
+      // past the cat and its meow bubble if there's room, else just past the cat
+      const fits = l => l > 8 && l + pw < W - 8;
+      const at = gap => { const e = cordX + side * gap; return side > 0 ? e : e - pw; };
+      let left = at(outer ? 42 * k + 118 * cs + 6 : 52 * k);
+      if (!fits(left) && outer) left = at(42 * k + 46 * cs + 14);
+      if (fits(left)) {
+        const top = kidTop + 58 * k - 0.12 * ph;   // a little above the top of the kid's head
+        p5.style.left = `${left.toFixed(0)}px`;
+        p5.style.top = `${top.toFixed(0)}px`;
+        // if the cat photo is in the way, slide it along past this one
+        if (p3.offsetWidth && left < p3.offsetLeft + p3.offsetWidth && left + pw > p3.offsetLeft &&
+            top < p3.offsetTop + p3.offsetHeight + 6 && top + ph > p3.offsetTop) {
+          const nl = side > 0 ? left + pw + 16 : left - p3.offsetWidth - 16;
+          if (nl > 8 && nl + p3.offsetWidth < W - 8) p3.style.left = `${nl.toFixed(0)}px`;
+        }
+      }
+    }
+    $("#kidG").setAttribute("transform", `translate(${cordX - 60 * k} ${kidTop}) scale(${k})`);
+    $("#body").setAttribute("transform", side > 0 ? "translate(120 0) scale(-1 1)" : "");
+    said = "";   // re-lay the speech bubble
+    meowSide = "";
+    $("#coil").setAttribute("transform", `translate(${cordX + side * 6} ${G.floorY + 4})`);
+    // zoom steps: 1× at the red mark, the rest on the side the rope turns in from
+    $("#labels").innerHTML = zooms.map((z, i) => {
+      const deg = -side * i * 20, a = deg * Math.PI / 180, x = (100 + 77 * Math.sin(a)).toFixed(1), y = (100 - 77 * Math.cos(a)).toFixed(1);
+      return `<text x="${x}" y="${y}" transform="rotate(${deg} ${x} ${y})">${z}</text>`;
+    }).join("");
+  };
+
+  const hand = u => u < 0.5                      // u: 0–0.5 gripping and pulling down, 0.5–1 reaching back up
+    ? { x: 60, y: TOP + STROKE * (u / 0.5) }
+    : { x: 60 - 9 * Math.sin(Math.PI * (u - 0.5) / 0.5), y: TOP + STROKE - STROKE * ((u - 0.5) / 0.5) };
+  const pt = (a, R) => [G.cx + R * Math.sin(a), G.cy - R * Math.cos(a)];
+  const lerpPts = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t).map(v => v.toFixed(1)).join(" ");
+
+  const drawKid = () => {
+    const { k, side, cordX, floorY, R0 } = G;
+    const p = kp.p + idle.v * Math.max(0, 1 - kp.p / 0.02);   // the idle tug fades out as soon as you scroll
+    // how big the ring looks right now (the frame is scaled and pushed toward us in 3D)
+    const f = gsap.getProperty(frame, "scale") * 500 / (500 - gsap.getProperty(frame, "z"));
+    const R = R0 * f, Rr = R + 1.5;
+
+    const phase = CYCLES * p, pulled = phase * 2 * STROKE * k;
+    const turn = side * pulled / R0;                       // radians the ring has turned
+    dial.style.transform = `translate(-50%, -50%) rotate(${turn * 180 / Math.PI}deg)`;
+
+    // hands: always one pulling while the other reaches back up
+    const uA = phase % 1, uB = (phase + 0.5) % 1, A = hand(uA), B = hand(uB);
+    $("#armL").setAttribute("x2", A.x.toFixed(1)); $("#armL").setAttribute("y2", A.y.toFixed(1));
+    $("#armR").setAttribute("x2", B.x.toFixed(1)); $("#armR").setAttribute("y2", B.y.toFixed(1));
+    const grip = G.kidTop + k * (uA < 0.5 ? A.y : B.y);
+
+    // body: settles into a crouch, then bobs with every pull
+    const ramp = Math.min(1, p * 10);
+    gsap.set("#upper", { y: 5 * ramp + 2 * ramp * Math.sin(phase * 4 * Math.PI) });
+    $("#legL").setAttribute("points", lerpPts([34,126,33,147,31,163], [34,132,26,149,31,163], ramp));
+    $("#legR").setAttribute("points", lerpPts([46,126,47,147,49,163], [46,132,54,149,49,163], ramp));
+    // a big happy grin while pulling, a soft smile at rest
+    const grin = p > 0.01;
+    $("#mouth").setAttribute("d", grin ? "M37 80.5 q6 7 12 0z" : "M38 82 q5 4 10 0");
+    $("#mouth").setAttribute("fill", grin ? "#8c2f2f" : "none");
+
+    // (2) a puff of dust at the stool's feet with every stroke
+    const local = (phase * 2) % 1, puff = p > 0.002 ? (1 - local) * 0.75 * ramp : 0, ps = (0.4 + local * 1.1).toFixed(2);
+    $("#puffL").setAttribute("transform", `translate(${22 - local * 6} 188) scale(${ps})`); $("#puffL").setAttribute("opacity", puff.toFixed(2));
+    $("#puffR").setAttribute("transform", `translate(${58 + local * 6} 188) scale(${ps})`); $("#puffR").setAttribute("opacity", puff.toFixed(2));
+
+    // (3) what the kid says
+    const line = says.find(([upTo]) => kp.p < upTo)[1];
+    if (line !== said) {
+      said = line;
+      const w = 14 + line.length * 5.2, kidX0 = cordX - 60 * k;
+      let x = side > 0 ? 62 : 18;
+      const right = kidX0 + k * (x + w), left = kidX0 + k * x;
+      if (right > G.W - 6) x -= (right - (G.W - 6)) / k;
+      if (left < 6) x += (6 - left) / k;
+      $("#hintBox").setAttribute("width", w.toFixed(1));
+      $("#hintText").setAttribute("x", (w / 2).toFixed(1));
+      $("#hintText").textContent = line;
+      const tailX = Math.min(Math.max((side > 0 ? 72 : 38) - x, 8), w - 14);   // tail points at the kid's head
+      $("#hintTail").setAttribute("d", `M${tailX.toFixed(1)} 17 l2 8 l6 -8z`);
+      $("#hintPos").setAttribute("transform", `translate(${x.toFixed(1)} 30)`);
+    }
+
+    // rope wound on the rim from the peg to the point where it leaves the ring
+    const pegA = G.pegStart + turn, span = side * (G.tan - pegA);
+    const [px, py] = pt(pegA, Rr), [tx, ty] = pt(G.tan, Rr);
+    const wrapD = `M${px.toFixed(1)} ${py.toFixed(1)} A${Rr} ${Rr} 0 ${span > Math.PI ? 1 : 0} ${side > 0 ? 1 : 0} ${tx.toFixed(1)} ${ty.toFixed(1)}`;
+    $("#wrap").setAttribute("d", wrapD); $("#wrapDash").setAttribute("d", wrapD);
+    const [gx, gy] = pt(pegA, R + 2); $("#peg").setAttribute("cx", gx); $("#peg").setAttribute("cy", gy);
+    // free rope: down to the gripping hand, then slack to the floor; its texture slides as it's pulled
+    const ropeD = `M${tx.toFixed(1)} ${ty.toFixed(1)} L${cordX} ${grip.toFixed(1)} L${cordX} ${floorY.toFixed(1)}`;
+    $("#rope").setAttribute("d", ropeD); $("#ropeDash").setAttribute("d", ropeD);
+    $("#ropeDash").setAttribute("stroke-dashoffset", (-(span * Rr)).toFixed(1));
+
+    // (6) zoom readout: whichever step is under the red mark
+    const steps = Math.abs(turn) * 180 / Math.PI / 20, i0 = Math.min(Math.floor(steps), ZV.length - 1);
+    const zoom = i0 >= ZV.length - 1 ? ZV[ZV.length - 1] : ZV[i0] + (ZV[i0 + 1] - ZV[i0]) * (steps - i0);
+    $("#zoomText").textContent = `zoom ${zoom.toFixed(2)}×`;
+    $("#zoomRead").setAttribute("transform", `translate(${G.cx} ${(G.cy - R * 96 / 92.5 - 18).toFixed(1)})`);
+
+    // (1) the cat watches the peg; once the ring has swallowed about half of the kid, it leaps after its friend
+    const { cs, catX } = G;
+    const midX = cordX + side * 20 * k, midY = G.kidTop + 110 * k;
+    const dMid = Math.hypot(midX - G.cx, midY - G.cy), dHead = Math.hypot(midX - G.cx, G.kidTop + 74 * k - G.cy);
+    // take-off as the ring's edge reaches the kid's head; land by the time it covers half of the kid
+    let j = Math.min(1, Math.max(0, (R - (dHead - 25)) / Math.max(40, dMid - dHead + 35)));
+    j = Math.max(j, Math.min(1, Math.max(0, (kp.p - 0.72) / 0.12)));   // safety net on very wide screens
+    const e = j * j * (3 - 2 * j);
+    const landX = cordX + side * 36 * k, landY = G.kidTop + 150 * k;
+    const catPX = catX + (landX - catX) * e, catPY = floorY + (landY - floorY) * e - Math.sin(e * Math.PI) * 60 * cs;
+    const dirToKid = Math.sign(landX - catX) || side;
+    $("#cat").setAttribute("transform", `translate(${catPX.toFixed(1)} ${catPY.toFixed(1)}) rotate(${(dirToKid * Math.sin(e * Math.PI) * 28).toFixed(1)}) scale(${cs.toFixed(3)})`);
+    $("#cat").classList.toggle("leap", j > 0.02);
+    const lookX = j > 0.02 ? midX : gx, lookY = j > 0.02 ? G.kidTop + 75 * k : gy;
+    const vx = lookX - catPX, vy = lookY - (catPY - 38 * cs), len = Math.hypot(vx, vy) || 1;
+    const tilt = Math.max(-30, Math.min(30, Math.atan2(vx, -vy) * 180 / Math.PI * 0.4));
+    $("#catHead").setAttribute("transform", `rotate(${tilt.toFixed(1)} 0 -28)`);
+    $("#catEyes").setAttribute("transform", `translate(${(vx / len * 1.6).toFixed(2)} ${(vy / len * 1.2).toFixed(2)})`);
+    // the meow bubble sits on the side away from the kid (so it never covers the kid's speech bubble)
+    const mSide = j > 0.02 ? "leap" : (catX > midX ? "r" : "l");
+    if (mSide !== meowSide) {
+      meowSide = mSide;
+      if (j > 0.02) setMeow("MEOW!");
+      else if ($("#meowText").textContent === "MEOW!") setMeow(meows[meowI]);
+      layMeow(catX > midX ? 1 : -1);
+    }
+
+    // everything here is hidden where the ring now covers it
+    $("#outsideRing").setAttribute("d", `M0 0H${G.W}V${G.H}H0Z M${G.cx - R} ${G.cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0Z`);
+  };
+
+  /* ---- About / Contact pop-ups ---- */
+  const open = id => {
+    const d = document.getElementById(id);
+    if (!d || d.open) return;
+    d.showModal();
+    try { history.replaceState(null, "", "#" + (id === "aboutDialog" ? "about" : "contact")); } catch (e) {}
+  };
+  document.querySelectorAll("[data-open]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); open(a.dataset.open); }));
+  document.querySelectorAll(".uv-modal").forEach(d => {
+    d.querySelector(".uv-close").addEventListener("click", () => d.close());
+    d.addEventListener("click", e => { if (e.target === d) d.close(); });          // click outside the card
+    d.addEventListener("close", () => {
+      d.querySelector(".uv-card").classList.remove("uv-flip");
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    });
+    const c = d.querySelector(".uv-card");                                          // tap / Enter flips it (hover still works)
+    c.addEventListener("click", e => { if (!e.target.closest("a, button")) c.classList.toggle("uv-flip"); });
+    c.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); c.classList.toggle("uv-flip"); } });
+  });
+  const copyBtn = document.querySelector(".uv-copy");
+  copyBtn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText("aviral9b19@gmail.com"); copyBtn.textContent = "Copied!"; }
+    catch (e) { copyBtn.textContent = "Couldn't copy: select it above"; }
+    setTimeout(() => { copyBtn.textContent = "Copy address"; }, 1800);
+  });
+  const fromHash = () => { const h = location.hash.slice(1); if (h === "about") open("aboutDialog"); if (h === "contact") open("contactDialog"); };
+  addEventListener("hashchange", fromHash);
+  fromHash();
+
+  window.addEventListener("load", () => {
+    placeKid(); measure(); render(); drawKid();
+
+    // (8) while you haven't scrolled, the kid gives the rope a little tug every few seconds
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      gsap.timeline({ repeat: -1, delay: 1.5, repeatDelay: 2.2, onUpdate: () => { if (kp.p < 0.02) drawKid(); } })
+        .to(idle, { v: 0.05, duration: 0.35, ease: "power2.out" })
+        .to(idle, { v: 0, duration: 0.6, ease: "power2.inOut" });
+    }
+    ScrollTrigger.addEventListener("refreshInit", () => { placeKid(); measure(); render(); });
+    ScrollTrigger.addEventListener("refresh", drawKid);
+
+    gsap.timeline({
+      defaults: { ease: "power2.inOut" },
+      scrollTrigger: {
+        trigger: ".wrapper",
+        start: "top top",
+        end: "+=420%",
+        pin: true,
+        anticipatePin: 1,
+        invalidateOnRefresh: true,
+        scrub: 1.2        // smoothing: the animation glides after your scroll
+        // markers: true
+      }
+    })
+    // 0. the kid starts pulling: words go, the lake zooms in and comes into focus
+    .to(".intro", { autoAlpha: 0, ease: "none", duration: 0.25 }, 0)
+    .fromTo(heroes, { scale: 1 }, { scale: 1.5, duration: 0.6 }, 0)
+    .to(".hero-blur", { opacity: 0, duration: 0.6 }, 0)
+
+    // 1. the window flies toward the viewer while the scale keeps turning; the ring's edge swallows the kid
+    .to(frame, { scale: 2, z: 350, transformOrigin: () => `50% ${css("--cy")}`, ease: "power1.in", duration: 1 }, 0.6)
+    .to([frame, layer], { opacity: 0, ease: "none", duration: 0.3 }, 1.3)
+    // (4) the shadow slides away and fades as the ring lifts off the wall
+    .fromTo(".ring-shadow", { xPercent: -50, yPercent: -50, x: 6, y: 10, opacity: 0.9 },
+                            { x: 46, y: 80, opacity: 0.25, ease: "power1.in", duration: 0.9 }, 0.6)
+    .to(heroes, { scale: 1, ease: "power1.inOut", duration: 2.3 }, 0.6)   // ...then zooms back out all the way through
+
+    // the kid pulls hand over hand from the first scroll until the window has gone (added last so it reads the frame's size)
+    .to(kp, { p: 1, ease: "none", duration: 1.6, onUpdate: drawKid }, 0)
+
+    // 2. no cut: we're inside the lens, the camera pulls back out of it
+    .to(stage, { opacity: 1, ease: "none", duration: 0.15 }, 1.45)
+    .to(pull, { t: 0, duration: 1.4, onUpdate: render }, 1.45)
+
+    // 3. short hold before unpinning
+    .to({}, { duration: 0.4 });
+  });
+}
+</script>
+</body>
+</html>
