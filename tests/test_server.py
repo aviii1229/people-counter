@@ -27,13 +27,12 @@ def test_page_and_static_files(setup):
     assert client.get("/static/style.css").status_code == 200
 
 
-def test_status_shows_totals_only(setup):
+def test_status_shows_only_the_count(setup):
     client, engine, _ = setup
-    engine.counter.in_count, engine.counter.out_count = 2, 1
+    engine.counter.count = 1
     data = client.get("/api/status").get_json()
-    assert (data["in"], data["out"], data["inside"]) == (2, 1, 1)
-    assert data["in_direction"] == "left"
-    assert "id" not in json.dumps(data).lower().replace("inside", "")
+    assert data["count"] == 1 and data["in_direction"] == "left"
+    assert set(data) == {"count", "last_change", "camera", "model", "alert", "in_direction", "sms_log", "time"}
 
 
 def test_settings_hide_secrets(setup):
@@ -64,11 +63,16 @@ def test_invalid_settings_rejected_and_file_unchanged(setup):
     assert open(path, encoding="utf-8").read() == before
 
 
-def test_reset_counts(setup):
+def test_reset_count(setup):
     client, engine, _ = setup
-    engine.counter.in_count = 5
-    client.post("/api/counts/reset", json={})
-    assert engine.counter.totals() == (0, 0)
+    engine.counter.count = 5
+    client.post("/api/count/reset", json={})
+    assert engine.counter.value() == 0
+
+
+def test_camera_stop_is_a_post(setup):
+    client, _, _ = setup
+    assert client.post("/api/camera/stop", json={}).status_code == 200
 
 
 def test_phone_camera_without_address_rejected(setup):

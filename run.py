@@ -2,7 +2,7 @@
 
     python run.py                 start the dashboard (opens in your browser)
     python run.py --no-browser    do not open the browser automatically
-    python run.py --source FILE   count from a video file and print totals (testing)
+    python run.py --source FILE   count from a video file and print the count (testing)
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ def run_file(engine, path):
         sys.exit(f"Video file not found: {path}")
     engine.start_camera(path)
     engine.wait_camera()
-    i, o = engine.counter.totals()
-    print(f"Final totals: IN={i} OUT={o} INSIDE={i - o}")
+    v = engine.counter.value()
+    print(f"Final count: {v:+d}" if v else "Final count: 0")
     # give a pending SMS a moment to finish
     threading.Event().wait(2)
     engine.shutdown()

@@ -8,16 +8,45 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>People Counter</h1>
+    <div class="brand">
+      <h1>People Counter</h1>
+      <span class="clock" id="clock">--:--:--</span>
+    </div>
     <div class="chips">
       <span class="chip" id="chip-camera">Camera: off</span>
       <span class="chip" id="chip-model">AI: loading</span>
-      <span class="chip" id="chip-alert">Alert period: off</span>
-      <span class="clock" id="clock">--:--:--</span>
+      <span class="chip" id="chip-alert">Alerts: -</span>
     </div>
   </header>
 
   <main class="layout">
+    <!-- The one number -->
+    <section class="card count-card" id="count-card" aria-live="polite">
+      <div class="count-head">
+        <span class="eyebrow">Count</span>
+        <span class="last-change" id="last-change">No movement yet</span>
+      </div>
+      <div class="count-value" id="count-value">0</div>
+      <p class="count-state" id="count-state">Balanced: as many came out as went in</p>
+      <div class="legend">
+        <span><b id="legend-plus">Walking left</b> = +1</span>
+        <span><b id="legend-minus">Walking right</b> = −1</span>
+      </div>
+      <button id="btn-reset" class="ghost">Reset count to 0</button>
+    </section>
+
+    <!-- Alert status -->
+    <section class="card alert-card">
+      <h2>SMS alert</h2>
+      <div class="alert-status" id="alert-status">
+        <span class="alert-big" id="alert-big">-</span>
+        <span class="muted" id="alert-sub">-</span>
+      </div>
+      <p class="rule" id="alert-rule">-</p>
+      <ul id="sms-log" class="sms-log"></ul>
+      <button id="btn-test-sms">Send test SMS</button>
+    </section>
+
     <!-- Live video + camera controls -->
     <section class="card video-card">
       <div class="video-box">
@@ -33,31 +62,9 @@
         <div class="row">
           <button id="btn-start" class="primary">Start camera</button>
           <button id="btn-stop">Stop</button>
+          <span class="muted small" id="camera-message">Camera is off.</span>
         </div>
-        <p class="muted" id="camera-message">Camera is off. Choose a camera and press Start.</p>
       </div>
-    </section>
-
-    <!-- Totals -->
-    <section class="card counts-card">
-      <div class="counts">
-        <div class="count in"><span class="label" id="label-in">IN (walking left)</span><span class="value" id="count-in">0</span></div>
-        <div class="count out"><span class="label" id="label-out">OUT (walking right)</span><span class="value" id="count-out">0</span></div>
-      </div>
-      <div class="inside" id="inside-box">
-        <span class="label">Inside now (IN − OUT)</span>
-        <span class="value" id="count-inside">0</span>
-        <span class="state" id="inside-state">IN and OUT are equal</span>
-      </div>
-      <button id="btn-reset" class="ghost">Reset counts to zero</button>
-    </section>
-
-    <!-- Alert status -->
-    <section class="card alert-card">
-      <h2>SMS alerts</h2>
-      <p id="alert-summary" class="muted">-</p>
-      <ul id="sms-log" class="sms-log"><li class="muted">No SMS sent yet.</li></ul>
-      <button id="btn-test-sms">Send test SMS</button>
     </section>
 
     <!-- Settings -->
@@ -70,28 +77,32 @@
           <div class="grid">
             <label>Alert starts at<input type="time" name="alert_start_time" required></label>
             <label>Alert ends at<input type="time" name="alert_end_time"><small>Empty = until midnight</small></label>
-            <label class="wide">Receiver phone number(s)<input type="text" name="receiver_phone_number" placeholder="+91XXXXXXXXXX"><small>With country code. Separate several with commas.</small></label>
-            <label>When IN ≠ OUT
+            <label class="wide">Receiver phone number(s)<input type="text" name="receiver_phone_number" placeholder="+91XXXXXXXXXX"><small>With country code. Separate several numbers with commas.</small></label>
+            <label>When the count is positive
               <select name="alert_repeat">
-                <option value="on_change">Alert, and again when the difference changes</option>
-                <option value="once">Alert only once per alert period</option>
+                <option value="on_increase">Send SMS, and again if the count rises</option>
+                <option value="once">Send only one SMS per alert period</option>
               </select>
             </label>
-            <label class="switch"><input type="checkbox" name="send_all_clear"> Also send an "all clear" SMS at the start time when IN = OUT</label>
           </div>
         </fieldset>
 
         <fieldset>
           <legend>Counting</legend>
           <div class="grid">
-            <label>Walking direction that counts as IN
+            <label>Direction that adds +1
               <select name="in_direction">
-                <option value="left">Walking LEFT = IN, walking RIGHT = OUT</option>
-                <option value="right">Walking RIGHT = IN, walking LEFT = OUT</option>
+                <option value="left">Walking LEFT = +1, walking RIGHT = −1</option>
+                <option value="right">Walking RIGHT = +1, walking LEFT = −1</option>
               </select>
             </label>
             <label>Counting line position <output id="line-pos-out">50%</output>
               <input type="range" name="line_position" min="0.05" max="0.95" step="0.01">
+              <small>Put the line where people walk across, not where someone sits.</small>
+            </label>
+            <label>Ignore small movements near the line <output id="margin-out">6%</output>
+              <input type="range" name="line_margin" min="0" max="0.2" step="0.01">
+              <small>Higher = fewer false counts from people moving on the spot.</small>
             </label>
           </div>
         </fieldset>
@@ -101,8 +112,8 @@
           <div class="grid">
             <label class="wide">Gateway address<input type="text" name="sms_gateway_url" placeholder="http://192.168.1.30:8080"></label>
             <label>Username<input type="text" name="sms_gateway_username"></label>
-            <label>Password<input type="password" name="sms_gateway_password" placeholder="(unchanged)"></label>
-            <label>API key (instead of username/password)<input type="password" name="sms_gateway_api_key" placeholder="(not set)"></label>
+            <label>Password<input type="password" name="sms_gateway_password"></label>
+            <label>API key (instead of username/password)<input type="password" name="sms_gateway_api_key"></label>
             <label>Request format
               <select name="sms_message_format">
                 <option value="text_message">SMS Gateway for Android (current)</option>
@@ -116,19 +127,19 @@
         <details>
           <summary>Dashboard access</summary>
           <div class="grid">
-            <label>Dashboard password<input type="password" name="dashboard_password" placeholder="(not set)"><small>Optional. Leave empty if only this laptop opens the dashboard.</small></label>
+            <label>Dashboard password<input type="password" name="dashboard_password"><small>Optional. Leave empty if only this laptop opens the dashboard.</small></label>
           </div>
         </details>
 
         <div class="row end">
-          <span id="save-status" class="muted"></span>
+          <span id="save-status" class="muted small"></span>
           <button type="submit" class="primary">Save settings</button>
         </div>
       </form>
     </section>
   </main>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

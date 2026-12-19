@@ -10,7 +10,7 @@ import requests
 
 from app import config
 from app.alerts import AlertManager, period_key
-from app.counter import LineCounter, line_points
+from app.counter import PeopleCount, line_points
 from app.engine import normalize_stream_url
 from app.sms import send_sms
 
@@ -92,8 +92,10 @@ def test_stream_url_normalisation():
 
 # ---------------- counting ----------------
 
-def vertical(direction="left"):
-    return LineCounter((100, 0), (100, 200), direction, margin=10)
+def vertical(direction="left", confirm=1, cooldown=0):
+    # vertical line x=100 from y=0 to y=200, dead zone 10 px
+    return PeopleCount((100, 0), (100, 200), direction, margin=10,
+                       confirm_frames=confirm, cooldown_frames=cooldown)
 
 
 def walk(c, tid, xs, y=100):
@@ -101,67 +103,91 @@ def walk(c, tid, xs, y=100):
         c.update({tid: (x, y)})
 
 
-def test_walking_left_is_in_by_default():
+def test_walking_left_adds_one():
     c = vertical()
     walk(c, 1, range(200, 0, -5))
-    assert (c.in_count, c.out_count) == (1, 0)
+    assert c.value() == 1 and c.last_change == 1
 
 
-def test_walking_right_is_out_by_default():
+def test_walking_right_subtracts_one():
     c = vertical()
     walk(c, 1, range(0, 200, 5))
-    assert (c.in_count, c.out_count) == (0, 1)
+    assert c.value() == -1 and c.last_change == -1
 
 
 def test_direction_setting_right_swaps():
     c = vertical("right")
     walk(c, 1, range(0, 200, 5))
-    assert (c.in_count, c.out_count) == (1, 0)
+    assert c.value() == 1
 
 
-def test_example_1in_2in_1out_gives_inside_1():
+def test_example_plus1_plus1_minus1_gives_1():
     c = vertical()
-    walk(c, 1, range(200, 0, -10))   # IN
-    walk(c, 2, range(200, 0, -10))   # IN
-    walk(c, 3, range(0, 200, 10))    # OUT
-    assert (c.in_count, c.out_count, c.inside) == (2, 1, 1)
-
-
-def test_jitter_on_line_counts_once():
-    c = vertical()
-    walk(c, 1, [150, 130, 105, 95, 104, 96, 103, 50, 40])
-    assert (c.in_count, c.out_count) == (1, 0)
+    walk(c, 1, range(200, 0, -10))   # +1
+    walk(c, 2, range(200, 0, -10))   # +1
+    walk(c, 3, range(0, 200, 10))    # -1
+    assert c.value() == 1
 
 
 def test_two_people_crossing_together():
     c = vertical()
     for x in range(0, 200, 10):
         c.update({1: (200 - x, 50), 2: (x, 150)})
-    assert (c.in_count, c.out_count) == (1, 1)
+    assert c.value() == 0
 
 
 def test_appearing_already_past_line_not_counted():
     c = vertical()
     walk(c, 1, [40, 30, 20])
-    assert c.in_count == c.out_count == 0
+    assert c.value() == 0
 
 
 def test_passing_beyond_line_end_not_counted():
     c = vertical()
     walk(c, 1, range(200, 0, -10), y=500)
-    assert c.in_count == 0
+    assert c.value() == 0
 
 
-def test_moving_line_keeps_counts():
+def test_sitting_on_the_line_does_not_count():
+    """Report finding A: a seated person swaying around the line made 136 counts."""
+    import random
+    rnd = random.Random(1)
+    c = PeopleCount((320, 0), (320, 480), "left", margin=0.06 * 640)  # default settings, 640 px wide
+    for _ in range(3000):  # ~2.5 minutes at 20 fps of swaying +-35 px
+        c.update({7: (320 + rnd.uniform(-35, 35), 470)})
+    assert c.value() == 0
+
+
+def test_short_flicker_to_other_side_needs_confirmation():
+    c = vertical(confirm=3)
+    walk(c, 1, [150, 150, 150, 50, 50, 150, 150])  # only 2 frames on the left
+    assert c.value() == 0
+    walk(c, 1, [50, 50, 50])                        # 3 frames: confirmed
+    assert c.value() == 1
+
+
+def test_cooldown_stops_quick_back_and_forth():
+    c = vertical(cooldown=45)
+    walk(c, 1, [150, 50, 150, 50, 150])  # within a couple of frames
+    assert c.value() == 1
+    for _ in range(50):
+        c.update({})
+    walk(c, 1, [50, 150])                # later, a real walk back
+    assert c.value() == 0
+
+
+def test_reset_and_moving_line_keep_or_clear():
     c = vertical()
     walk(c, 1, range(200, 0, -10))
     c.set_geometry((300, 0), (300, 200), "left", 10)
-    assert c.in_count == 1
+    assert c.value() == 1
+    c.reset()
+    assert c.value() == 0 and c.last_change is None
 
 
 def test_horizontal_line_rejected_for_left_right():
     with pytest.raises(ValueError):
-        LineCounter((0, 100), (200, 100), "left")
+        PeopleCount((0, 100), (200, 100), "left")
 
 
 def test_line_points_from_settings():
@@ -172,9 +198,9 @@ def test_line_points_from_settings():
 def test_stale_tracks_forgotten():
     c = vertical()
     c.update({1: (150, 100)})
-    for _ in range(LineCounter.STALE_AFTER_FRAMES + 2):
+    for _ in range(PeopleCount.STALE_AFTER_FRAMES + 2):
         c.update({})
-    assert 1 not in c._sides
+    assert 1 not in c._tracks
 
 
 # ---------------- alert period ----------------
@@ -203,86 +229,76 @@ def mgr(**kw):
     return AlertManager(settings(**kw))
 
 
-def sent(m, i, o, now=NIGHT, mono=0):
+def sent(m, count, now=NIGHT, mono=0):
     """check + report success; returns the alert or None."""
-    a = m.check(i, o, now, mono)
+    a = m.check(count, now, mono)
     if a:
         m.report_result(a, True, mono)
     return a
 
 
 def test_nothing_before_start_time():
-    assert mgr().check(3, 1, dt.datetime(2026, 1, 1, 21, 0), 0) is None
+    assert mgr().check(3, dt.datetime(2026, 1, 1, 21, 0), 0) is None
 
 
-def test_nothing_when_equal():
-    assert mgr().check(4, 4, NIGHT, 0) is None
-
-
-def test_unequal_at_start_time_sends_immediately():
-    # 1 IN at 20:00, nobody came out -> SMS right at 22:00
+def test_zero_or_negative_never_alerts():
     m = mgr()
-    assert m.check(1, 0, dt.datetime(2026, 1, 1, 21, 59, 59), 0) is None
-    a = m.check(1, 0, dt.datetime(2026, 1, 1, 22, 0, 0), 1)
-    assert a.kind == "unequal"
-    assert a.text.startswith("People counter ALERT 22:00 01-01-2026")
-    assert "IN=1, OUT=0, DIFFERENCE=+1" in a.text
+    assert m.check(0, NIGHT, 0) is None
+    assert m.check(-2, NIGHT, 0) is None
 
 
-def test_more_out_than_in_is_also_unequal():
-    a = mgr().check(1, 3, NIGHT, 0)
-    assert a and "DIFFERENCE=-2" in a.text and "more OUT than IN" in a.text
+def test_positive_at_start_time_sends_immediately():
+    m = mgr()
+    assert m.check(1, dt.datetime(2026, 1, 1, 21, 59, 59), 0) is None
+    a = m.check(1, dt.datetime(2026, 1, 1, 22, 0, 0), 1)
+    assert a.text == ("People counter ALERT 22:00 01-01-2026: count is +1. "
+                      "1 more person(s) went in than came out.")
 
 
-def test_on_change_repeats_only_when_difference_changes():
-    m = mgr(alert_repeat="on_change")
-    assert sent(m, 2, 1)
-    assert sent(m, 2, 1) is None          # unchanged
-    assert sent(m, 3, 2) is None          # still inside = 1
-    assert sent(m, 3, 1)                  # inside 2 -> new alert
-    assert sent(m, 3, 3) is None          # balanced: no SMS
-    assert sent(m, 4, 3)                  # unequal again -> alert
+def test_on_increase_repeats_only_when_count_rises():
+    m = mgr(alert_repeat="on_increase")
+    assert sent(m, 2)
+    assert sent(m, 2) is None
+    assert sent(m, 1) is None
+    assert sent(m, 2) is None      # back to 2: not higher than the last SMS
+    assert sent(m, 3)
 
 
 def test_once_mode_sends_one_per_period():
     m = mgr(alert_repeat="once")
-    assert sent(m, 2, 1)
-    assert sent(m, 5, 1) is None
-    assert sent(m, 5, 1, now=dt.datetime(2026, 1, 2, 22, 1))  # next night
+    assert sent(m, 2)
+    assert sent(m, 5) is None
+    assert sent(m, 5, now=dt.datetime(2026, 1, 2, 22, 1))  # next night
 
 
-def test_all_clear_at_start_when_equal():
-    m = mgr(send_all_clear=True)
-    a = sent(m, 3, 3)
-    assert a.kind == "all_clear" and "Nobody inside" in a.text
-    assert sent(m, 3, 3) is None               # only once
-    assert sent(m, 4, 3).kind == "unequal"     # still alerts on unequal
-
-
-def test_no_all_clear_if_period_starts_unequal():
-    m = mgr(send_all_clear=True)
-    assert sent(m, 2, 1).kind == "unequal"
-    assert sent(m, 2, 2) is None
+def test_saving_settings_does_not_resend():
+    """Report finding B: saving settings during the period sent a duplicate SMS."""
+    m = mgr()
+    assert sent(m, 2)
+    m.configure(settings(alert_start_time="22:00", receiver_phone_number="+911234567890"))
+    assert m.check(2, NIGHT, 5) is None
+    m.configure(settings(alert_start_time="21:00"))
+    assert m.check(2, NIGHT, 6) is None
 
 
 def test_alerts_disabled():
-    assert mgr(alert_enabled=False).check(5, 0, NIGHT, 0) is None
+    assert mgr(alert_enabled=False).check(5, NIGHT, 0) is None
 
 
 def test_failure_retries_after_wait_and_blocks_while_pending():
     m = mgr(retry_after_failure_seconds=60)
-    a = m.check(2, 0, NIGHT, 0)
-    assert m.check(3, 0, NIGHT, 0) is None     # first one still sending
+    a = m.check(2, NIGHT, 0)
+    assert m.check(3, NIGHT, 0) is None     # first one still sending
     m.report_result(a, False, 0)
-    assert m.check(2, 0, NIGHT, 30) is None
-    assert m.check(2, 0, NIGHT, 61)
+    assert m.check(2, NIGHT, 30) is None
+    assert m.check(2, NIGHT, 61)
 
 
-def test_changing_settings_applies_new_time():
+def test_changing_start_time_applies():
     m = mgr()
-    assert m.check(2, 0, dt.datetime(2026, 1, 1, 20, 0), 0) is None
+    assert m.check(2, dt.datetime(2026, 1, 1, 20, 0), 0) is None
     m.configure(settings(alert_start_time="19:00"))
-    assert m.check(2, 0, dt.datetime(2026, 1, 1, 20, 0), 0)
+    assert m.check(2, dt.datetime(2026, 1, 1, 20, 0), 0)
 
 
 # ---------------- SMS ----------------
@@ -346,3 +362,8 @@ def test_sms_bad_login():
 def test_sms_without_receiver_number_not_sent():
     ok, info = send_sms(gw(receiver_phone_number=""), "x", lambda *a, **k: pytest.fail("should not send"))
     assert not ok and "receiver phone number" in info
+
+
+def test_old_settings_file_still_loads():
+    s = config.validate({"alert_repeat": "on_change", "send_all_clear": True, "line_margin_px": 15})
+    assert s["alert_repeat"] == "on_increase" and "send_all_clear" not in s

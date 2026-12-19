@@ -1,10 +1,12 @@
-// People Counter dashboard: polls /api/status every second and talks to the
+// People Counter dashboard. Polls /api/status every second and talks to the
 // local backend. Nothing is stored in the browser.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
 const form = $("settings-form");
+const SECRETS = ["sms_gateway_password", "sms_gateway_api_key", "dashboard_password"];
 let cameraState = "stopped";
+let lastCount = null;
 let settingsLoaded = false;
 
 // ---------- helpers ----------
@@ -33,69 +35,101 @@ function chip(el, text, cls) {
   el.className = "chip" + (cls ? " " + cls : "");
 }
 
-function selectedSource() {
-  return document.querySelector('input[name="source"]:checked').value;
+const signed = (n) => (n > 0 ? "+" + n : String(n));
+
+function minutesUntil(nowHHMMSS, targetHHMM) {
+  const [h, m, s] = nowHHMMSS.split(":").map(Number);
+  const [th, tm] = targetHHMM.split(":").map(Number);
+  let diff = (th * 60 + tm) - (h * 60 + m + s / 60);
+  if (diff <= 0) diff += 24 * 60;
+  return Math.ceil(diff);
 }
 
-// ---------- live status ----------
-function directionLabels(dir) {
-  const inWord = dir === "left" ? "left" : "right";
-  const outWord = dir === "left" ? "right" : "left";
-  $("label-in").textContent = `IN (walking ${inWord})`;
-  $("label-out").textContent = `OUT (walking ${outWord})`;
+function humanMinutes(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? `${h} h ${m} min` : `${m} min`;
 }
 
-function renderStatus(s) {
-  $("count-in").textContent = s.in;
-  $("count-out").textContent = s.out;
-  $("count-inside").textContent = s.inside;
-  const unequal = s.inside !== 0;
-  $("inside-box").classList.toggle("unequal", unequal);
-  $("inside-state").textContent = unequal
-    ? (s.inside > 0 ? "IN and OUT are NOT equal" : "More OUT than IN")
-    : "IN and OUT are equal";
-  directionLabels(s.in_direction);
-  $("clock").textContent = s.time;
+// ---------- the count ----------
+function renderCount(s) {
+  const c = s.count;
+  const card = $("count-card");
+  const value = $("count-value");
+  value.textContent = signed(c);
+  card.classList.toggle("zero", c === 0);
+  card.classList.toggle("positive", c > 0);
+  card.classList.toggle("negative", c < 0);
+  $("count-state").textContent =
+    c > 0 ? `${c} more went in than came out` :
+    c < 0 ? `${-c} more came out than went in` :
+    "Balanced: as many came out as went in";
 
-  // camera
+  if (lastCount !== null && c !== lastCount) {
+    value.classList.add("bump");
+    setTimeout(() => value.classList.remove("bump"), 220);
+  }
+  lastCount = c;
+
+  const lc = s.last_change;
+  $("last-change").textContent = lc ? `Last change ${signed(lc.delta)} at ${lc.time}` : "No movement yet";
+
+  const left = s.in_direction === "left";
+  $("legend-plus").textContent = left ? "Walking left" : "Walking right";
+  $("legend-minus").textContent = left ? "Walking right" : "Walking left";
+}
+
+// ---------- alert ----------
+function renderAlert(s) {
+  const a = s.alert;
+  const box = $("alert-status");
+  box.classList.toggle("on", a.enabled && a.active && s.count > 0);
+  box.classList.toggle("calm", a.enabled && a.active && s.count <= 0);
+  if (!a.enabled) {
+    $("alert-big").textContent = "Alerts are off";
+    $("alert-sub").textContent = "Turn them on in Settings > Alert.";
+    chip($("chip-alert"), "Alerts: off", "");
+  } else if (a.active) {
+    $("alert-big").textContent = `Watching now, until ${a.end}`;
+    $("alert-sub").textContent = s.count > 0 ? "Count is positive: SMS is sent." : "Count is not positive: no SMS.";
+    chip($("chip-alert"), `Alert period ON until ${a.end}`, s.count > 0 ? "warn" : "ok");
+  } else {
+    const wait = humanMinutes(minutesUntil(s.time, a.start));
+    $("alert-big").textContent = `Starts at ${a.start}`;
+    $("alert-sub").textContent = `In ${wait}. Until then it only counts.`;
+    chip($("chip-alert"), `Alerts from ${a.start}`, "");
+  }
+
+  const again = a.repeat === "once" ? "One SMS per period." : "Another SMS if the count rises.";
+  $("alert-rule").textContent = a.receiver
+    ? `Between ${a.start} and ${a.end}, if the count is above 0, an SMS goes to ${a.receiver}. ${again}`
+    : "No receiver phone number yet. Enter it in Settings > Alert and press Save.";
+
+  const log = $("sms-log");
+  log.innerHTML = "";
+  for (const e of s.sms_log) {
+    const li = document.createElement("li");
+    li.className = e.ok ? "ok" : "fail";
+    const kind = e.kind === "test" ? "Test SMS" : "Alert SMS";
+    li.textContent = `${e.time}  ${kind} ${e.ok ? "sent" : "FAILED"}: ${e.info}`;
+    log.appendChild(li);
+  }
+}
+
+// ---------- camera / model ----------
+function renderCamera(s) {
   const cam = s.camera;
-  const camText = { running: `Camera: on (${cam.fps} fps)`, starting: "Camera: connecting", error: "Camera: problem", stopped: "Camera: off" };
-  chip($("chip-camera"), camText[cam.state] || cam.state, { running: "ok", starting: "warn", error: "err" }[cam.state]);
+  const text = { running: `Camera: on (${cam.fps} fps)`, starting: "Camera: connecting", error: "Camera: problem", stopped: "Camera: off" };
+  chip($("chip-camera"), text[cam.state] || cam.state, { running: "ok", starting: "warn", error: "err" }[cam.state]);
   $("camera-message").textContent = cam.message;
   if (cam.state !== cameraState) {
     cameraState = cam.state;
     setVideo(cam.state === "running");
   }
 
-  // model
   const m = s.model;
   if (m === "ready") chip($("chip-model"), "AI: ready", "ok");
   else if (m.startsWith("error")) chip($("chip-model"), "AI: error", "err");
   else chip($("chip-model"), m === "loading" ? "AI: loading" : "AI: not loaded", "warn");
-
-  // alert
-  const a = s.alert;
-  if (!a.enabled) chip($("chip-alert"), "Alerts: turned off", "");
-  else if (a.active) chip($("chip-alert"), `Alert period: ON until ${a.end}`, unequal ? "warn" : "ok");
-  else chip($("chip-alert"), `Alert period: starts ${a.start}`, "");
-  $("alert-summary").textContent = !a.enabled
-    ? "SMS alerts are turned off in Settings."
-    : a.receiver
-      ? `Between ${a.start} and ${a.end}, an SMS goes to ${a.receiver} if IN ≠ OUT.`
-      : "No receiver phone number yet. Enter it in Settings > Alert and press Save.";
-
-  const log = $("sms-log");
-  log.innerHTML = "";
-  if (!s.sms_log.length) {
-    log.innerHTML = '<li class="muted">No SMS sent yet.</li>';
-  }
-  for (const e of s.sms_log) {
-    const li = document.createElement("li");
-    li.className = e.ok ? "ok" : "fail";
-    const kind = { unequal: "Alert", all_clear: "All clear", test: "Test" }[e.kind] || e.kind;
-    li.textContent = `${e.time}  ${kind}: ${e.ok ? "sent" : "FAILED"} - ${e.info}`;
-    log.appendChild(li);
-  }
 }
 
 function setVideo(on) {
@@ -114,7 +148,11 @@ function setVideo(on) {
 
 async function poll() {
   try {
-    renderStatus(await api("/api/status"));
+    const s = await api("/api/status");
+    $("clock").textContent = s.time;
+    renderCount(s);
+    renderAlert(s);
+    renderCamera(s);
   } catch (e) {
     chip($("chip-camera"), "Dashboard: disconnected", "err");
   }
@@ -122,22 +160,27 @@ async function poll() {
 }
 
 // ---------- settings ----------
+function showPercent(name, outId) {
+  $(outId).textContent = Math.round(form.elements[name].value * 100) + "%";
+}
+
 function fillSettings(s) {
   for (const el of form.elements) {
     if (!el.name || !(el.name in s)) continue;
     if (el.type === "checkbox") el.checked = !!s[el.name];
     else el.value = s[el.name] ?? "";
   }
-  for (const key of ["sms_gateway_password", "sms_gateway_api_key", "dashboard_password"]) {
-    const el = form.elements[key];
-    el.value = "";
-    el.placeholder = s[key + "_set"] ? "(saved - type to change)" : "(not set)";
+  for (const key of SECRETS) {
+    form.elements[key].value = "";
+    form.elements[key].placeholder = s[key + "_set"] ? "(saved - type to change)" : "(not set)";
   }
-  $("line-pos-out").textContent = Math.round(form.elements.line_position.value * 100) + "%";
+  showPercent("line_position", "line-pos-out");
+  showPercent("line_margin", "margin-out");
 
-  document.querySelector(`input[name="source"][value="${s.camera_source_default || "webcam"}"]`).checked = true;
+  const src = s.camera_source_default || "webcam";
+  document.querySelector(`input[name="source"][value="${src}"]`).checked = true;
   $("phone-url").value = s.phone_stream_url || "";
-  $("phone-url").hidden = selectedSource() !== "phone";
+  $("phone-url").hidden = src !== "phone";
   settingsLoaded = true;
 }
 
@@ -158,41 +201,41 @@ form.addEventListener("submit", async (ev) => {
     data[el.name] = el.type === "checkbox" ? el.checked : el.value;
   }
   data.line_position = parseFloat(data.line_position);
+  data.line_margin = parseFloat(data.line_margin);
   $("save-status").textContent = "Saving...";
   try {
     const res = await api("/api/settings", data);
     fillSettings(res.settings);
-    $("save-status").textContent = "";
     toast("Settings saved and applied.");
   } catch (e) {
-    $("save-status").textContent = "";
     toast(e.message, true);
+  } finally {
+    $("save-status").textContent = "";
   }
 });
 
-form.elements.line_position.addEventListener("input", (ev) => {
-  $("line-pos-out").textContent = Math.round(ev.target.value * 100) + "%";
-});
+form.elements.line_position.addEventListener("input", () => showPercent("line_position", "line-pos-out"));
+form.elements.line_margin.addEventListener("input", () => showPercent("line_margin", "margin-out"));
 
 // ---------- buttons ----------
+const selectedSource = () => document.querySelector('input[name="source"]:checked').value;
 document.querySelectorAll('input[name="source"]').forEach((r) =>
   r.addEventListener("change", () => ($("phone-url").hidden = selectedSource() !== "phone")));
 
 $("btn-start").addEventListener("click", async () => {
-  const body = { source: selectedSource(), phone_stream_url: $("phone-url").value };
   try {
-    await api("/api/camera/start", body);
-    toast("Starting camera... (the first start loads the AI model, this can take a minute)");
+    await api("/api/camera/start", { source: selectedSource(), phone_stream_url: $("phone-url").value });
+    toast("Starting camera... (the first start loads the AI model and can take a minute)");
   } catch (e) {
     toast(e.message, true);
   }
 });
 
-$("btn-stop").addEventListener("click", () => api("/api/camera/stop").catch((e) => toast(e.message, true)));
+$("btn-stop").addEventListener("click", () => api("/api/camera/stop", {}).catch((e) => toast(e.message, true)));
 
 $("btn-reset").addEventListener("click", async () => {
-  if (!confirm("Reset IN and OUT to zero?")) return;
-  await api("/api/counts/reset", {}).catch((e) => toast(e.message, true));
+  if (!confirm("Reset the count to 0?")) return;
+  await api("/api/count/reset", {}).catch((e) => toast(e.message, true));
 });
 
 $("btn-test-sms").addEventListener("click", async (ev) => {
@@ -208,7 +251,6 @@ $("btn-test-sms").addEventListener("click", async (ev) => {
 });
 
 $("video").addEventListener("error", () => {
-  // stream dropped: try again in 2 s if the camera is still running
   if (cameraState === "running") setTimeout(() => setVideo(true), 2000);
 });
 

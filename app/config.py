@@ -26,13 +26,12 @@ DEFAULTS = {
     "counting_line": None,              # optional [x1, y1, x2, y2] override, fractions 0-1
     "in_direction": "left",             # walking LEFT = IN, walking RIGHT = OUT
     "track_point": "bottom",
-    "line_margin_px": 15,
+    "line_margin": 0.06,                # dead zone each side of the line, share of picture width
     # Alert
     "alert_enabled": True,
     "alert_start_time": "22:00",
     "alert_end_time": "06:00",
-    "alert_repeat": "on_change",        # "on_change" or "once"
-    "send_all_clear": False,
+    "alert_repeat": "on_increase",      # "on_increase" or "once"
     "retry_after_failure_seconds": 60,
     # SMS gateway
     "receiver_phone_number": "",        # set in the dashboard, e.g. "+91XXXXXXXXXX"
@@ -78,6 +77,8 @@ def validate(raw):
     """Return a clean settings dict, or raise SettingsError listing every problem."""
     s = dict(DEFAULTS)
     s.update({k: v for k, v in raw.items() if k in DEFAULTS})
+    if s["alert_repeat"] == "on_change":  # name used by version 2.0
+        s["alert_repeat"] = "on_increase"
     problems = []
 
     def number(key, kind, lo, hi):
@@ -120,7 +121,7 @@ def validate(raw):
         s["counting_line"] = None
     choice("in_direction", ("left", "right"))
     choice("track_point", ("bottom", "center"))
-    number("line_margin_px", float, 0, 200)
+    number("line_margin", float, 0.0, 0.3)
 
     boolean("alert_enabled")
     for key in ("alert_start_time", "alert_end_time"):
@@ -132,8 +133,7 @@ def validate(raw):
             s[key] = parse_hhmm(text).strftime("%H:%M")
         except ValueError:
             problems.append(f'{key} must be a 24-hour time like "22:00"')
-    choice("alert_repeat", ("on_change", "once"))
-    boolean("send_all_clear")
+    choice("alert_repeat", ("on_increase", "once"))
     number("retry_after_failure_seconds", float, 5, 86400)
 
     numbers = phone_numbers(s["receiver_phone_number"])

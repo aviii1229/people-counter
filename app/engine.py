@@ -1,4 +1,4 @@
-"""The engine: camera -> YOLO person detection -> ByteTrack -> line counter,
+"""The engine: camera -> YOLO person detection -> ByteTrack -> the count (+1 / -1),
 plus a timer that checks the alert rule every second and sends SMS.
 
 Runs in background threads; the web dashboard only reads snapshot() and
@@ -16,7 +16,7 @@ import time
 from urllib.parse import urlparse
 
 from .alerts import AlertManager
-from .counter import LineCounter, line_points
+from .counter import PeopleCount, line_points
 from .sms import send_sms
 
 log = logging.getLogger("people_counter")
@@ -94,7 +94,7 @@ def draw_frame(cv2, frame, counter, boxes):
 
     mx = (p1[0] + p2[0]) // 2
     in_left = counter.in_direction == "left"
-    left_label, right_label = ("<- IN", "OUT ->") if in_left else ("<- OUT", "IN ->")
+    left_label, right_label = ("<- +1", "-1 ->") if in_left else ("<- -1", "+1 ->")
     font = cv2.FONT_HERSHEY_SIMPLEX
     for text, x in ((left_label, mx - 130), (right_label, mx + 20)):
         cv2.putText(frame, text, (x, 40), font, 0.9, (0, 0, 0), 5, cv2.LINE_AA)
@@ -110,8 +110,9 @@ class Engine:
     def __init__(self, settings):
         self.settings = settings
         self.alerts = AlertManager(settings)
-        self.counter = LineCounter((0.5, 0), (0.5, 1), settings["in_direction"],
-                                   settings["line_margin_px"])
+        self.counter = PeopleCount(in_direction=settings["in_direction"],
+                                   margin=settings["line_margin"])
+        self.last_change = None  # {"delta": +1/-1, "time": "HH:MM:SS"}
         self._frame_size = None
 
         self._model = None
@@ -142,12 +143,10 @@ class Engine:
         self._update_line()
 
     def _update_line(self):
-        if self._frame_size:
-            w, h = self._frame_size
-            p1, p2 = line_points(self.settings, w, h)
-        else:
-            p1, p2 = (0.5, 0.0), (0.5, 1.0)
-        self.counter.set_geometry(p1, p2, self.settings["in_direction"], self.settings["line_margin_px"])
+        w, h = self._frame_size or (1, 1)
+        p1, p2 = line_points(self.settings, w, h)
+        margin_px = self.settings["line_margin"] * w  # dead zone scales with picture width
+        self.counter.set_geometry(p1, p2, self.settings["in_direction"], margin_px)
 
     # ----- model -----
 
@@ -253,9 +252,9 @@ class Engine:
                                       verbose=False)
                 first = False
                 points, boxes = tracked_points(results, self.settings["track_point"])
-                for event in self.counter.update(points):
-                    i, o = self.counter.totals()
-                    log.info("%-3s  IN=%d  OUT=%d  INSIDE=%d", event.upper(), i, o, i - o)
+                for delta in self.counter.update(points):
+                    self.last_change = {"delta": delta, "time": dt.datetime.now().strftime("%H:%M:%S")}
+                    log.info("%+d  ->  count = %d", delta, self.counter.value())
 
                 self._publish(cv2, draw_frame(cv2, frame, self.counter, boxes))
                 frames += 1
@@ -303,7 +302,8 @@ class Engine:
 
     def reset_counts(self):
         self.counter.reset()
-        log.info("Counts reset to zero.")
+        self.last_change = None
+        log.info("Count reset to zero.")
 
     # ----- alerts -----
 
@@ -311,8 +311,7 @@ class Engine:
         """Every second: check the alert rule, even when the camera is off."""
         while not self._shutdown.wait(1.0):
             try:
-                i, o = self.counter.totals()
-                alert = self.alerts.check(i, o)
+                alert = self.alerts.check(self.counter.value())
                 if alert:
                     log.info("ALERT: %s", alert.text)
                     threading.Thread(target=self._send_alert, args=(alert,), daemon=True).start()
@@ -327,16 +326,15 @@ class Engine:
             info = f"Unexpected error: {exc}"
         finally:
             self.alerts.report_result(alert, ok)
-        self._log_sms(alert.kind, ok, info)
+        self._log_sms("alert", ok, info)
         if not ok:
             log.error("SMS ERROR: %s Will retry in %g s.", info,
                       self.settings["retry_after_failure_seconds"])
 
     def send_test_sms(self):
         now = dt.datetime.now()
-        i, o = self.counter.totals()
         text = (f"People counter TEST {now:%H:%M} {now:%d-%m-%Y}: SMS alerts are working. "
-                f"IN={i}, OUT={o}, DIFFERENCE={i - o:+d}.")
+                f"Count now: {self.counter.value():+d}.")
         ok, info = send_sms(self.settings, text)
         self._log_sms("test", ok, info)
         return ok, info
@@ -349,17 +347,17 @@ class Engine:
     # ----- status -----
 
     def snapshot(self):
-        i, o = self.counter.totals()
         s = self.settings
         return {
-            "in": i, "out": o, "inside": i - o,
+            "count": self.counter.value(),
+            "last_change": self.last_change,
             "camera": {"state": self.camera_state, "message": self.camera_message,
                        "source": None if self.camera_source is None else str(self.camera_source),
                        "fps": round(self.fps, 1)},
             "model": self.model_state,
             "alert": {"enabled": s["alert_enabled"], "active": self.alerts.is_active(),
                       "start": s["alert_start_time"], "end": s["alert_end_time"] or "24:00",
-                      "receiver": s["receiver_phone_number"]},
+                      "receiver": s["receiver_phone_number"], "repeat": s["alert_repeat"]},
             "in_direction": s["in_direction"],
             "sms_log": list(self.sms_log),
             "time": dt.datetime.now().strftime("%H:%M:%S"),

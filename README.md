@@ -1,13 +1,18 @@
 # People Counter with SMS Alert (Windows)
 
-Counts people walking across a line in one camera view and sends an SMS when
-**IN and OUT do not match** during the alert period you choose.
+Keeps **one number, the count**, from a camera watching people walk across a line:
 
-- **Walking LEFT = IN, walking RIGHT = OUT** (you can swap this in the dashboard)
-- **Inside now = IN − OUT**, calculated live. Example: 1 IN, 2 IN, 1 OUT → 1 inside.
-- **Nothing about people is stored.** Only two numbers are kept in memory: IN and OUT.
-  There are no photos, no recordings, no faces and no visit history.
-  No database is needed. The counts start from zero each time the program starts.
+- someone walks **LEFT** across the line → count **+1**
+- someone walks **RIGHT** across the line → count **−1**
+- Example: +1, +1, −1 → count is **+1**
+
+After the alert start time you choose, if the count is **positive** (more people went in than
+came out), it sends an SMS.
+
+- **Nothing about people is stored.** Only that one number is kept, in memory.
+  There are no photos, no recordings, no faces and no history of who went where.
+  No database is needed. The count starts at 0 each time the program starts.
+- You can swap the directions (walking right = +1) in the dashboard.
 - Works with the laptop webcam or a phone camera (IP Webcam / DroidCam).
 - SMS are sent through an Android phone running an SMS gateway app.
 - Everything is controlled from a dashboard in your browser, including the alert time
@@ -21,7 +26,8 @@ Counts people walking across a line in one camera view and sends an SMS when
 | `app/engine.py` | Backend: camera → YOLO person detection → ByteTrack tracking → line counting, plus the alert timer. |
 | `app/server.py` | Backend: local web server for the dashboard (Flask + Waitress). |
 | `app/static/` | Frontend: the dashboard page (HTML/CSS/JavaScript, works offline). |
-| `app/counter.py`, `app/alerts.py`, `app/sms.py`, `app/config.py` | Counting rule, alert rule, SMS sending, settings. |
+| `app/counter.py` | The count: +1 / −1 per crossing, with protection against false counts. |
+| `app/alerts.py`, `app/sms.py`, `app/config.py` | Alert rule, SMS sending, settings. |
 | `settings.json` | Your settings. Created automatically on the first run. |
 | `settings.example.json` | Example with placeholder values (safe to publish). |
 | `setup.bat`, `start.bat` | One-click setup and start on Windows. |
@@ -66,7 +72,9 @@ The first camera start downloads the AI model file `yolo11n.pt` (6 MB). After th
    in the phone app, for example `http://192.168.1.20:8080/video` (IP Webcam) or
    `http://192.168.1.20:4747/video` (DroidCam). Press **Start camera**.
 2. Check the yellow line in the video. People must walk across it. Move it with
-   **Counting line position**. The labels `<- IN` / `OUT ->` on the video show the direction.
+   **Counting line position**. The labels `<- +1` / `-1 ->` on the video show the direction.
+   **Do not put the line where someone sits or stands still** (for example yourself in front
+   of the laptop). Point the camera at the doorway or walkway.
 3. In **Settings → Alert**, enter the **receiver phone number** (it starts empty), and check the
    **start time** and **end time**,
    then press **Save settings**. Changes apply immediately and are saved to `settings.json`.
@@ -82,16 +90,28 @@ During the alert period (default **22:00 → 06:00**), checked every second:
 | Situation | SMS |
 |---|---|
 | Before the start time | Nothing. Only counting. |
-| At the start time IN ≠ OUT (someone went in earlier and did not come out) | Alert at the start time |
-| During the period IN becomes ≠ OUT | Alert straight away |
-| The difference changes again (e.g. inside goes from 1 to 2) | Another alert (choose "only once per period" to turn this off) |
-| IN = OUT | No SMS. Optional: one "all clear" SMS at the start time. |
+| At the start time the count is already positive (someone went in earlier) | SMS at the start time |
+| During the period the count becomes positive | SMS straight away |
+| The count rises further (e.g. from +1 to +2) | Another SMS (choose "only one SMS per period" to turn this off) |
+| The count goes down, is 0 or is negative | No SMS |
+| You save settings during the alert period | No extra SMS |
 | SMS fails (phone offline, wrong password) | Error shown in the dashboard and the black window, counting continues, retried after 60 s |
 
-The alerts also work while the camera is stopped: they use the last counts.
+The alerts also work while the camera is stopped: they use the last count.
 
 Example SMS:
-`People counter ALERT 22:00 19-12-2026: IN and OUT do not match. IN=3, OUT=2, DIFFERENCE=+1 (1 person(s) still inside).`
+`People counter ALERT 22:00 19-12-2026: count is +2. 2 more person(s) went in than came out.`
+
+### Protection against false counts
+
+A person sitting or standing on the line, moving a little, could otherwise be counted again
+and again. Three things stop that:
+
+1. **Dead zone:** nothing counts within 6% of the picture width on each side of the line
+   (the "Ignore small movements near the line" slider).
+2. **Confirmation:** a person must be seen on the other side for 3 frames in a row.
+3. **Cooldown:** after a person is counted, a crossing back by the same person is held for
+   about 2 seconds, then counted if they are really on the other side.
 
 ## 5. Set up the SMS gateway phone
 
@@ -119,13 +139,12 @@ Most settings can be changed in the dashboard. You can also edit `settings.json`
 | `model`, `confidence`, `tracker` | AI model (`yolo11n.pt` is fast, `yolo11s.pt` is more accurate), detection threshold 0.05–0.95, tracker |
 | `line_position` | Where the vertical counting line is, from 0.05 (left) to 0.95 (right) |
 | `counting_line` | Advanced: a slanted line `[x1, y1, x2, y2]` (fractions 0–1). `null` = use `line_position`. |
-| `in_direction` | `"left"`: walking left = IN. `"right"`: walking right = IN. |
+| `in_direction` | `"left"`: walking left = +1, walking right = −1. `"right"`: the opposite. |
 | `track_point` | `"bottom"` (feet, best for angled cameras) or `"center"` |
-| `line_margin_px` | Dead zone around the line so someone standing on it is not counted twice |
+| `line_margin` | Dead zone on each side of the line, as a share of the picture width (0–0.3, default 0.06) |
 | `alert_enabled` | `true` / `false` |
 | `alert_start_time`, `alert_end_time` | 24-hour `"HH:MM"`. The end time may be after midnight. `""` = until midnight. |
-| `alert_repeat` | `"on_change"`: alert again when the difference changes. `"once"`: one alert per period. |
-| `send_all_clear` | `true`: one "all clear" SMS at the start time if IN = OUT |
+| `alert_repeat` | `"on_increase"`: SMS again if the count rises. `"once"`: one SMS per period. |
 | `retry_after_failure_seconds` | Wait before retrying a failed SMS |
 | `receiver_phone_number` | With country code, e.g. `"+91XXXXXXXXXX"`. Separate several numbers with commas. |
 | `sms_gateway_url`, `sms_gateway_endpoint` | Gateway address and path (`/message`) |
@@ -145,7 +164,9 @@ Most settings can be changed in the dashboard. You can also edit `settings.json`
   Privacy & security → Camera → allow desktop apps.
 - **Phone camera does not open:** open the same address in the browser. If the video does not
   show there, check the phone app and the Wi-Fi.
-- **IN and OUT are reversed:** change "Walking direction that counts as IN".
+- **+1 and −1 are reversed:** change "Direction that adds +1".
+- **The count changes when nobody walks across:** move the line away from where people sit or
+  stand, or raise "Ignore small movements near the line".
 - **"Port 8000 in use":** change `dashboard_port` in `settings.json`.
 - **Windows Firewall prompt:** "Private networks" is enough.
 

@@ -10,13 +10,15 @@ Test this People Counter project on this Windows laptop. Read README.md first.
 3. Start the app with: .venv\Scripts\python run.py --no-browser
    Open http://localhost:8000 and check that the dashboard loads.
 4. In the dashboard choose "Laptop webcam" and press Start camera. Confirm the video shows
-   and the AI chip says "ready". Then tell me to walk across the camera view: twice right-to-left
-   (should count as IN) and once left-to-right (should count as OUT). Check the result is
-   IN=2, OUT=1, Inside now=1.
+   and the AI chip says "ready". Press "Reset count to 0". Then tell me to walk across the
+   camera view: twice from right to left (each should add +1) and once from left to right
+   (should subtract 1). Check the count is +1. Also ask me to sit still in front of the camera
+   for 1 minute and check that the count does not change.
 5. Ask me for the receiver phone number and the SMS gateway address, username and password.
    Enter them in Settings (Alert, and SMS gateway connection), save, and press "Send test SMS".
    Report what the dashboard says, and ask me whether the SMS arrived.
-6. Set "Alert starts at" to 2 minutes from now, leave IN and OUT unequal, and confirm an
-   alert SMS is sent at that time. Then set the start time back to 22:00.
+6. With the count positive, set "Alert starts at" to 2 minutes from now and confirm one alert
+   SMS is sent at that time. Then set the start time back to 22:00 and confirm that saving
+   does NOT send another SMS.
 Do not change the program code. If something fails, show me the exact error and suggest a fix.
 ```

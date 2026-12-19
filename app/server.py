@@ -108,8 +108,8 @@ def create_app(engine, settings_path):
         return jsonify(ok=True)
 
     # ----- actions -----
-    @app.post("/api/counts/reset")
-    def counts_reset():
+    @app.post("/api/count/reset")
+    def count_reset():
         engine.reset_counts()
         return jsonify(ok=True)
 
