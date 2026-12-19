@@ -11,8 +11,8 @@ Test this People Counter project on this Windows laptop. Read README.md first.
    Open http://localhost:8000 and check that the dashboard loads.
 4. In the dashboard choose "Laptop webcam" and press Start camera. Confirm the video shows
    and the AI chip says "ready". Press "Reset count to 0". Then tell me to walk across the
-   camera view: twice from right to left (each should add +1) and once from left to right
-   (should subtract 1). Check the count is +1. Also ask me to sit still in front of the camera
+   camera view and OUT of the picture: twice from right to left (each should add +1 once I have
+   left the view) and once from left to right (should subtract 1). Check the count is +1. Also ask me to sit still in front of the camera
    for 1 minute and check that the count does not change.
 5. Ask me for the receiver phone number and the SMS gateway address, username and password.
    Enter them in Settings (Alert, and SMS gateway connection), save, and press "Send test SMS".

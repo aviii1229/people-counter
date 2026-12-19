@@ -92,10 +92,10 @@ def test_stream_url_normalisation():
 
 # ---------------- counting ----------------
 
-def vertical(direction="left", confirm=1, cooldown=0):
+def vertical(direction="left", confirm=1, lost=5):
     # vertical line x=100 from y=0 to y=200, dead zone 10 px
     return PeopleCount((100, 0), (100, 200), direction, margin=10,
-                       confirm_frames=confirm, cooldown_frames=cooldown)
+                       confirm_frames=confirm, lost_frames=lost)
 
 
 def walk(c, tid, xs, y=100):
@@ -103,29 +103,70 @@ def walk(c, tid, xs, y=100):
         c.update({tid: (x, y)})
 
 
-def test_walking_left_adds_one():
-    c = vertical()
-    walk(c, 1, range(200, 0, -5))
-    assert c.value() == 1 and c.last_change == 1
+def leave(c):
+    """Nobody in view for long enough: everyone who was there has left."""
+    for _ in range(c.lost_frames + 1):
+        c.update({})
 
 
-def test_walking_right_subtracts_one():
+def test_nothing_changes_until_the_person_leaves():
     c = vertical()
-    walk(c, 1, range(0, 200, 5))
-    assert c.value() == -1 and c.last_change == -1
+    walk(c, 1, range(200, 0, -5))   # walked right -> left, still in view
+    assert c.value() == 0 and c.in_view() == 1
+    leave(c)
+    assert c.value() == 1 and c.last_change == 1 and c.in_view() == 0
+
+
+def test_right_to_left_is_plus_one_left_to_right_is_minus_one():
+    c = vertical()
+    walk(c, 1, range(200, 0, -5)); leave(c)
+    assert c.value() == 1
+    walk(c, 2, range(0, 200, 5)); leave(c)
+    assert c.value() == 0 and c.last_change == -1
 
 
 def test_direction_setting_right_swaps():
     c = vertical("right")
-    walk(c, 1, range(0, 200, 5))
+    walk(c, 1, range(0, 200, 5)); leave(c)
     assert c.value() == 1
 
 
 def test_example_plus1_plus1_minus1_gives_1():
     c = vertical()
-    walk(c, 1, range(200, 0, -10))   # +1
-    walk(c, 2, range(200, 0, -10))   # +1
-    walk(c, 3, range(0, 200, 10))    # -1
+    walk(c, 1, range(200, 0, -10)); leave(c)   # +1
+    walk(c, 2, range(200, 0, -10)); leave(c)   # +1
+    walk(c, 3, range(0, 200, 10)); leave(c)    # -1
+    assert c.value() == 1
+
+
+def test_leaving_on_the_same_side_is_no_change():
+    c = vertical()
+    walk(c, 1, [180, 150, 50, 30, 50, 150, 180]); leave(c)  # crossed and came back
+    assert c.value() == 0
+
+
+def test_back_and_forth_counts_only_where_they_finally_leave():
+    c = vertical()
+    walk(c, 1, [150, 50, 150, 50, 150, 50, 30]); leave(c)
+    assert c.value() == 1
+
+
+def test_sitting_on_the_line_never_counts():
+    """Report finding A: a seated person swaying around the line made 136 counts."""
+    import random
+    rnd = random.Random(1)
+    c = PeopleCount((320, 0), (320, 480), "left", margin=0.06 * 640)
+    for _ in range(3000):  # ~2.5 minutes at 20 fps, swaying +-80 px (well past the dead zone)
+        c.update({7: (320 + rnd.uniform(-80, 80), 470)})
+    assert c.value() == 0 and c.in_view() == 1
+
+
+def test_short_tracker_gap_is_not_leaving():
+    c = vertical(lost=5)
+    walk(c, 1, [180, 150, 120])
+    for _ in range(3):           # missing for 3 frames only (e.g. blocked for a moment)
+        c.update({})
+    walk(c, 1, [60, 30]); leave(c)
     assert c.value() == 1
 
 
@@ -133,55 +174,36 @@ def test_two_people_crossing_together():
     c = vertical()
     for x in range(0, 200, 10):
         c.update({1: (200 - x, 50), 2: (x, 150)})
+    leave(c)
     assert c.value() == 0
 
 
-def test_appearing_already_past_line_not_counted():
+def test_appearing_and_leaving_on_one_side_not_counted():
     c = vertical()
-    walk(c, 1, [40, 30, 20])
+    walk(c, 1, [40, 30, 20]); leave(c)
     assert c.value() == 0
 
 
 def test_passing_beyond_line_end_not_counted():
     c = vertical()
-    walk(c, 1, range(200, 0, -10), y=500)
+    walk(c, 1, range(200, 0, -10), y=500); leave(c)
     assert c.value() == 0
 
 
-def test_sitting_on_the_line_does_not_count():
-    """Report finding A: a seated person swaying around the line made 136 counts."""
-    import random
-    rnd = random.Random(1)
-    c = PeopleCount((320, 0), (320, 480), "left", margin=0.06 * 640)  # default settings, 640 px wide
-    for _ in range(3000):  # ~2.5 minutes at 20 fps of swaying +-35 px
-        c.update({7: (320 + rnd.uniform(-35, 35), 470)})
-    assert c.value() == 0
-
-
-def test_short_flicker_to_other_side_needs_confirmation():
+def test_short_flicker_needs_confirmation():
     c = vertical(confirm=3)
-    walk(c, 1, [150, 150, 150, 50, 50, 150, 150])  # only 2 frames on the left
-    assert c.value() == 0
-    walk(c, 1, [50, 50, 50])                        # 3 frames: confirmed
-    assert c.value() == 1
-
-
-def test_cooldown_stops_quick_back_and_forth():
-    c = vertical(cooldown=45)
-    walk(c, 1, [150, 50, 150, 50, 150])  # within a couple of frames
-    assert c.value() == 1
-    for _ in range(50):
-        c.update({})
-    walk(c, 1, [50, 150])                # later, a real walk back
+    walk(c, 1, [150, 150, 150, 50, 50]); leave(c)  # only 2 frames on the other side
     assert c.value() == 0
 
 
-def test_reset_and_moving_line_keep_or_clear():
+def test_reset_clears_count_and_people_in_view():
     c = vertical()
-    walk(c, 1, range(200, 0, -10))
+    walk(c, 1, range(200, 0, -10)); leave(c)
     c.set_geometry((300, 0), (300, 200), "left", 10)
     assert c.value() == 1
+    walk(c, 2, [350, 250])
     c.reset()
+    leave(c)
     assert c.value() == 0 and c.last_change is None
 
 
@@ -193,14 +215,6 @@ def test_horizontal_line_rejected_for_left_right():
 def test_line_points_from_settings():
     assert line_points(settings(line_position=0.25), 800, 600) == ((200, 0), (200, 600))
     assert line_points(settings(counting_line=[0.4, 0, 0.6, 1]), 100, 100) == ((40, 0), (60, 100))
-
-
-def test_stale_tracks_forgotten():
-    c = vertical()
-    c.update({1: (150, 100)})
-    for _ in range(PeopleCount.STALE_AFTER_FRAMES + 2):
-        c.update({})
-    assert 1 not in c._tracks
 
 
 # ---------------- alert period ----------------

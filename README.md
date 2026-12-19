@@ -1,10 +1,15 @@
 # People Counter with SMS Alert (Windows)
 
-Keeps **one number, the count**, from a camera watching people walk across a line:
+Keeps **one number, the count**, from a camera watching people walk across a line.
+A person is counted **only when they leave the camera view**:
 
-- someone walks **LEFT** across the line → count **+1**
-- someone walks **RIGHT** across the line → count **−1**
+- came in on the **right** of the line, left the view on the **left** → count **+1**
+- came in on the **left** of the line, left the view on the **right** → count **−1**
+- left on the same side they came from → no change
 - Example: +1, +1, −1 → count is **+1**
+
+While someone is still in view nothing changes, so a person sitting or standing still in
+front of the camera can never change the count.
 
 After the alert start time you choose, if the count is **positive** (more people went in than
 came out), it sends an SMS.
@@ -102,16 +107,16 @@ The alerts also work while the camera is stopped: they use the last count.
 Example SMS:
 `People counter ALERT 22:00 19-12-2026: count is +2. 2 more person(s) went in than came out.`
 
-### Protection against false counts
+### Why someone sitting still is never counted
 
-A person sitting or standing on the line, moving a little, could otherwise be counted again
-and again. Three things stop that:
+The count only changes when a person **leaves the view**. For each person currently in view the
+program remembers just two things: the side of the line they were first seen on, and the side
+they are on now. When they disappear from the picture for about 1.5 seconds, it compares the two
+and changes the count (or not), then forgets them. The dashboard shows how many people are in
+view and waiting to be counted.
 
-1. **Dead zone:** nothing counts within 6% of the picture width on each side of the line
-   (the "Ignore small movements near the line" slider).
-2. **Confirmation:** a person must be seen on the other side for 3 frames in a row.
-3. **Cooldown:** after a person is counted, a crossing back by the same person is held for
-   about 2 seconds, then counted if they are really on the other side.
+Extra protection: a small dead zone around the line ("Ignore small movements near the line"),
+and a person must be seen on a side for 3 frames in a row before it counts as theirs.
 
 ## 5. Set up the SMS gateway phone
 

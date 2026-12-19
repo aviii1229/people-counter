@@ -32,7 +32,7 @@ def test_status_shows_only_the_count(setup):
     engine.counter.count = 1
     data = client.get("/api/status").get_json()
     assert data["count"] == 1 and data["in_direction"] == "left"
-    assert set(data) == {"count", "last_change", "camera", "model", "alert", "in_direction", "sms_log", "time"}
+    assert set(data) == {"count", "in_view", "last_change", "camera", "model", "alert", "in_direction", "sms_log", "time"}
 
 
 def test_settings_hide_secrets(setup):

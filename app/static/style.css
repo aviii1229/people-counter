@@ -68,6 +68,7 @@ h1, h2 { margin: 0; }
   font-variant-numeric: tabular-nums; transition: transform .2s;
 }
 .count-state { margin: 0; font-weight: 600; }
+.in-view { margin: 0; font-size: 13px; color: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin-top: 4px; }
 .legend b { color: var(--text); font-weight: 600; }
 .count-card .ghost { margin-top: 10px; justify-self: start; }

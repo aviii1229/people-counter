@@ -1,17 +1,18 @@
-"""The people count: ONE number.
+"""The people count: ONE number, changed only when a person LEAVES the view.
 
-    walking across the line in the IN direction   -> count + 1
-    walking across the line in the OUT direction  -> count - 1
+    entered on the right of the line, left the view on the left   -> count + 1
+    entered on the left of the line,  left the view on the right  -> count - 1
+    left the view on the same side they came from                 -> no change
 
-Nothing else is stored: no pictures, no history of who went where. Track
-numbers from the tracker are kept for a few seconds only so one walk is
-counted once, then forgotten.
+(With in_direction = "right" the +1 / -1 are swapped.)
 
-Protection against false counts (e.g. someone sitting or standing on the line):
-  * dead zone  - a band on both sides of the line; inside it nothing changes
-  * confirm    - a person must be seen on the new side for a few frames in a row
-  * cooldown   - after a person is counted, a crossing back is only counted
-                 after ~2 s (it is held, not lost)
+While a person is still in view nothing changes, however much they move,
+sit, stand or cross back and forth. So someone sitting still in front of the
+camera can never change the count.
+
+Nothing is stored about people: for each person currently in view we keep
+only the side they started on and the side they are on now. That is
+forgotten as soon as they leave.
 """
 
 from __future__ import annotations
@@ -22,25 +23,29 @@ from dataclasses import dataclass
 
 @dataclass
 class _Track:
-    side: int | None = None      # confirmed side of the line: +1 / -1
-    candidate: int | None = None  # side seen recently but not confirmed yet
+    first_side: int | None = None    # side of the line where the person was first seen
+    side: int | None = None          # side they are on now (+1 / -1)
+    candidate: int | None = None     # side seen recently but not confirmed yet
     seen_on_candidate: int = 0
-    last_counted: int = -10**9   # frame number of the last count
+    crossed_on_line: bool = False    # crossed through the drawn line (not past its end)
     last_seen: int = 0
 
 
 class PeopleCount:
-    STALE_AFTER_FRAMES = 90  # forget a person not seen for this many frames
-
     def __init__(self, p1=(0.5, 0.0), p2=(0.5, 1.0), in_direction="left",
-                 margin=15.0, confirm_frames=3, cooldown_frames=45):
+                 margin=15.0, confirm_frames=3, lost_frames=30):
+        """
+        margin       dead zone in pixels on each side of the line
+        confirm      frames in a row a person must be seen on a side before it counts as theirs
+        lost_frames  frames a person must be missing before they count as having left the view
+        """
         self.count = 0
-        self.last_change = None  # (+1 or -1) of the most recent change
+        self.last_change = None  # +1 or -1: the most recent change
         self._lock = threading.Lock()
         self._tracks = {}
         self._frame = 0
         self.confirm_frames = max(1, int(confirm_frames))
-        self.cooldown_frames = max(0, int(cooldown_frames))
+        self.lost_frames = max(1, int(lost_frames))
         self.set_geometry(p1, p2, in_direction, margin)
 
     # ----- setup -----
@@ -56,7 +61,7 @@ class PeopleCount:
             self.p1, self.p2, self.length = p1, p2, length
             self.margin = float(margin)
             self.in_direction = in_direction
-            self._in_from_side = self._start_side_for(in_direction)
+            self._plus_from_side = self._start_side_for(in_direction)
             self._tracks = {}
 
     def _signed_distance(self, pt):
@@ -79,54 +84,69 @@ class PeopleCount:
                              "Use a vertical or slanted counting line.")
         return 1 if d > 0 else -1
 
-    # ----- counting -----
+    # ----- reading -----
 
     def value(self):
         with self._lock:
             return self.count
 
+    def in_view(self):
+        """How many people are in view right now (waiting to be counted when they leave)."""
+        with self._lock:
+            return sum(1 for t in self._tracks.values() if self._frame - t.last_seen <= 2)
+
     def reset(self):
+        """Count back to 0 and forget everyone in view (they start fresh)."""
         with self._lock:
             self.count = 0
             self.last_change = None
+            self._tracks = {}
+
+    # ----- counting -----
 
     def update(self, tracked_points):
-        """Feed one frame: {track_id: (x, y)}. Returns the changes, e.g. [+1] or []."""
-        changes = []
+        """Feed one frame: {track_id: (x, y)} for every person in view.
+        Returns the changes made in this frame, e.g. [+1] or []."""
         with self._lock:
             self._frame += 1
             for tid, pt in tracked_points.items():
-                tr = self._tracks.setdefault(tid, _Track())
-                tr.last_seen = self._frame
-                d = self._signed_distance(pt)
-                if abs(d) <= self.margin:
-                    tr.seen_on_candidate = 0
-                    continue  # in the dead zone
-                side = 1 if d > 0 else -1
-                if side == tr.side:
-                    tr.seen_on_candidate = 0
-                    continue
-                if side == tr.candidate:
-                    tr.seen_on_candidate += 1
-                else:
-                    tr.candidate, tr.seen_on_candidate = side, 1
-                if tr.seen_on_candidate < self.confirm_frames:
-                    continue
+                self._observe(self._tracks.setdefault(tid, _Track()), pt)
+            return self._finish_people_who_left()
 
-                if tr.side is not None and self._frame - tr.last_counted < self.cooldown_frames:
-                    continue  # just counted: wait, a real crossing is counted after the cooldown
-                previous, tr.side, tr.seen_on_candidate = tr.side, side, 0
-                if previous is None or not self._within_segment(pt):
-                    continue  # first sighting, or walked past the end of the line
-                tr.last_counted = self._frame
-                delta = 1 if previous == self._in_from_side else -1
-                self.count += delta
-                self.last_change = delta
-                changes.append(delta)
+    def _observe(self, tr, pt):
+        tr.last_seen = self._frame
+        d = self._signed_distance(pt)
+        if abs(d) <= self.margin:
+            tr.seen_on_candidate = 0
+            return  # in the dead zone: no decision
+        side = 1 if d > 0 else -1
+        if side == tr.side:
+            tr.seen_on_candidate = 0
+            return
+        if side == tr.candidate:
+            tr.seen_on_candidate += 1
+        else:
+            tr.candidate, tr.seen_on_candidate = side, 1
+        if tr.seen_on_candidate < self.confirm_frames:
+            return
+        if tr.side is None:
+            tr.first_side = side
+        elif self._within_segment(pt):
+            tr.crossed_on_line = True
+        tr.side, tr.seen_on_candidate = side, 0
 
-            for tid in [t for t, tr in self._tracks.items()
-                        if self._frame - tr.last_seen > self.STALE_AFTER_FRAMES]:
-                del self._tracks[tid]
+    def _finish_people_who_left(self):
+        """Count everyone who has been missing for lost_frames, then forget them."""
+        changes = []
+        gone = [tid for tid, t in self._tracks.items() if self._frame - t.last_seen > self.lost_frames]
+        for tid in gone:
+            tr = self._tracks.pop(tid)
+            if tr.first_side is None or tr.side == tr.first_side or not tr.crossed_on_line:
+                continue  # left on the same side they came from: no change
+            delta = 1 if tr.first_side == self._plus_from_side else -1
+            self.count += delta
+            self.last_change = delta
+            changes.append(delta)
         return changes
 
 

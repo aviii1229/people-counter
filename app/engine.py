@@ -350,6 +350,7 @@ class Engine:
         s = self.settings
         return {
             "count": self.counter.value(),
+            "in_view": self.counter.in_view() if self.camera_state == "running" else 0,
             "last_change": self.last_change,
             "camera": {"state": self.camera_state, "message": self.camera_message,
                        "source": None if self.camera_source is None else str(self.camera_source),

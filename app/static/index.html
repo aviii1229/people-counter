@@ -28,9 +28,10 @@
       </div>
       <div class="count-value" id="count-value">0</div>
       <p class="count-state" id="count-state">Balanced: as many came out as went in</p>
+      <p class="in-view" id="in-view">Nobody in view</p>
       <div class="legend">
-        <span><b id="legend-plus">Walking left</b> = +1</span>
-        <span><b id="legend-minus">Walking right</b> = −1</span>
+        <span><b id="legend-plus">Leaves on the left</b> = +1</span>
+        <span><b id="legend-minus">Leaves on the right</b> = −1</span>
       </div>
       <button id="btn-reset" class="ghost">Reset count to 0</button>
     </section>
@@ -92,9 +93,10 @@
           <div class="grid">
             <label>Direction that adds +1
               <select name="in_direction">
-                <option value="left">Walking LEFT = +1, walking RIGHT = −1</option>
-                <option value="right">Walking RIGHT = +1, walking LEFT = −1</option>
+                <option value="left">Right → left = +1, left → right = −1</option>
+                <option value="right">Left → right = +1, right → left = −1</option>
               </select>
+              <small>Counted when the person leaves the view, by where they came from and where they left.</small>
             </label>
             <label>Counting line position <output id="line-pos-out">50%</output>
               <input type="range" name="line_position" min="0.05" max="0.95" step="0.01">

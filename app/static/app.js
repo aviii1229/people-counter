@@ -70,12 +70,16 @@ function renderCount(s) {
   }
   lastCount = c;
 
+  const n = s.in_view;
+  $("in-view").textContent = n === 0 ? "Nobody in view"
+    : `${n} ${n === 1 ? "person" : "people"} in view: counted when they leave`;
+
   const lc = s.last_change;
   $("last-change").textContent = lc ? `Last change ${signed(lc.delta)} at ${lc.time}` : "No movement yet";
 
   const left = s.in_direction === "left";
-  $("legend-plus").textContent = left ? "Walking left" : "Walking right";
-  $("legend-minus").textContent = left ? "Walking right" : "Walking left";
+  $("legend-plus").textContent = left ? "Right → left" : "Left → right";
+  $("legend-minus").textContent = left ? "Left → right" : "Right → left";
 }
 
 // ---------- alert ----------
