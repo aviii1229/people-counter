@@ -79,8 +79,8 @@ The first camera start downloads the AI model file `yolo11n.pt` (6 MB). After th
 | http://localhost:8000/ | **Main page.** Scroll to the end, then **click the camera** to open the counter. |
 | http://localhost:8000/dashboard | **People Counter dashboard.** "← Home" goes back to the main page. |
 
-The main page uses two photos, **`lake.webp`** and **`lake-blur.webp`** (the blurred copy).
-Put them in `app/static/home/`. Until they are there, the lens shows plain sky and water colours.
+The main page uses two photos in `app/static/home/`: **`lake.webp`** and **`lake-blur.webp`**
+(the blurred copy). To use different photos, replace those two files and keep the names.
 The page's animation library (GSAP) is included in the project, so it works without internet.
 Only the handwriting fonts come from Google Fonts; without internet, standard fonts are used.
 

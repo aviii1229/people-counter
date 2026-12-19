@@ -30,7 +30,9 @@ def test_pages_and_static_files(setup):
     for path in ("/static/app.js", "/static/style.css",
                  "/static/home/vendor/gsap.min.js", "/static/home/vendor/ScrollTrigger.min.js"):
         assert client.get(path).status_code == 200, path
-    assert client.get("/lake.webp").status_code in (200, 404)  # 404 until the photo is added
+    for photo in ("/lake.webp", "/lake-blur.webp"):
+        r = client.get(photo)
+        assert r.status_code == 200 and r.mimetype == "image/webp", photo
 
 
 def test_status_shows_only_the_count(setup):
