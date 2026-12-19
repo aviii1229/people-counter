@@ -61,14 +61,15 @@ pip install -r requirements.txt
 
 ## 2. Run
 
-Double-click **`start.bat`**. The dashboard opens in your browser at
-**http://localhost:8000**. Keep the black window open. To stop, close it or press Ctrl+C.
+Double-click **`start.bat`**. The main page opens in your browser at
+**http://localhost:8000**; click the camera at the end to reach the dashboard. Keep the black window open. To stop, close it or press Ctrl+C.
 
 From a terminal: `.venv\Scripts\python.exe run.py`
 
 **In Antigravity or VS Code:** open the folder, choose the `.venv` Python interpreter when
 asked, then use **Run → Start Debugging → "Run People Counter"**, or type `.\start.bat`
-in the terminal.
+in the terminal. In PowerShell the `.\` is required: plain `start.bat` gives
+"The term 'start.bat' is not recognized".
 
 The first camera start downloads the AI model file `yolo11n.pt` (6 MB). After that it starts quickly.
 
