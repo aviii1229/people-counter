@@ -1,0 +1,93 @@
+"""Dashboard API tests (Flask test client). No camera or network needed."""
+
+import base64
+import json
+
+import pytest
+
+from app import config
+from app.engine import Engine
+from app.server import create_app
+
+
+@pytest.fixture
+def setup(tmp_path):
+    path = str(tmp_path / "settings.json")
+    s = config.load(path)
+    engine = Engine(s)
+    app = create_app(engine, path)
+    yield app.test_client(), engine, path
+    engine.shutdown()
+
+
+def test_page_and_static_files(setup):
+    client, _, _ = setup
+    assert b"People Counter" in client.get("/").data
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/style.css").status_code == 200
+
+
+def test_status_shows_totals_only(setup):
+    client, engine, _ = setup
+    engine.counter.in_count, engine.counter.out_count = 2, 1
+    data = client.get("/api/status").get_json()
+    assert (data["in"], data["out"], data["inside"]) == (2, 1, 1)
+    assert data["in_direction"] == "left"
+    assert "id" not in json.dumps(data).lower().replace("inside", "")
+
+
+def test_settings_hide_secrets(setup):
+    client, _, _ = setup
+    data = client.get("/api/settings").get_json()
+    assert "sms_gateway_password" not in data and data["sms_gateway_password_set"] is True
+
+
+def test_change_time_and_number_saves_file_and_applies(setup):
+    client, engine, path = setup
+    r = client.post("/api/settings", json={"alert_start_time": "21:30",
+                                          "receiver_phone_number": "+911112223334",
+                                          "sms_gateway_password": ""})
+    assert r.status_code == 200
+    with open(path, encoding="utf-8") as f:
+        saved = json.load(f)
+    assert saved["alert_start_time"] == "21:30"
+    assert saved["receiver_phone_number"] == "+911112223334"
+    assert saved["sms_gateway_password"] == "CHANGE_ME"   # blank = unchanged
+    assert engine.alerts.start.strftime("%H:%M") == "21:30"
+
+
+def test_invalid_settings_rejected_and_file_unchanged(setup):
+    client, _, path = setup
+    before = open(path, encoding="utf-8").read()
+    r = client.post("/api/settings", json={"receiver_phone_number": "12345"})
+    assert r.status_code == 400 and "receiver_phone_number" in r.get_json()["error"]
+    assert open(path, encoding="utf-8").read() == before
+
+
+def test_reset_counts(setup):
+    client, engine, _ = setup
+    engine.counter.in_count = 5
+    client.post("/api/counts/reset", json={})
+    assert engine.counter.totals() == (0, 0)
+
+
+def test_phone_camera_without_address_rejected(setup):
+    client, _, _ = setup
+    r = client.post("/api/camera/start", json={"source": "phone", "phone_stream_url": ""})
+    assert r.status_code == 400
+
+
+def test_test_sms_reports_placeholder(setup):
+    client, _, _ = setup
+    r = client.post("/api/sms/test", json={})
+    assert r.status_code == 502 and "PHONE_IP" in r.get_json()["error"]
+
+
+def test_dashboard_password(setup):
+    client, engine, _ = setup
+    engine.settings = dict(engine.settings, dashboard_password="pw")
+    assert client.get("/api/status").status_code == 401
+    good = base64.b64encode(b"any:pw").decode()
+    bad = base64.b64encode(b"any:nope").decode()
+    assert client.get("/api/status", headers={"Authorization": "Basic " + bad}).status_code == 401
+    assert client.get("/api/status", headers={"Authorization": "Basic " + good}).status_code == 200

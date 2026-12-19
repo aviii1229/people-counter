@@ -1,1 +1,157 @@
-# people-counter
+# People Counter with SMS Alert (Windows)
+
+Counts people walking across a line in one camera view and sends an SMS when
+**IN and OUT do not match** during the alert period you choose.
+
+- **Walking LEFT = IN, walking RIGHT = OUT** (you can swap this in the dashboard)
+- **Inside now = IN − OUT**, calculated live. Example: 1 IN, 2 IN, 1 OUT → 1 inside.
+- **Nothing about people is stored.** Only two numbers are kept in memory: IN and OUT.
+  There are no photos, no recordings, no faces and no visit history.
+  No database is needed. The counts start from zero each time the program starts.
+- Works with the laptop webcam or a phone camera (IP Webcam / DroidCam).
+- SMS are sent through an Android phone running an SMS gateway app.
+- Everything is controlled from a dashboard in your browser, including the alert time
+  and the receiver phone number.
+
+## How it is built
+
+| Part | What it does |
+|---|---|
+| `run.py` | Starts everything. |
+| `app/engine.py` | Backend: camera → YOLO person detection → ByteTrack tracking → line counting, plus the alert timer. |
+| `app/server.py` | Backend: local web server for the dashboard (Flask + Waitress). |
+| `app/static/` | Frontend: the dashboard page (HTML/CSS/JavaScript, works offline). |
+| `app/counter.py`, `app/alerts.py`, `app/sms.py`, `app/config.py` | Counting rule, alert rule, SMS sending, settings. |
+| `settings.json` | Your settings. Created automatically on the first run. |
+| `settings.example.json` | Example with placeholder values (safe to publish). |
+| `setup.bat`, `start.bat` | One-click setup and start on Windows. |
+| `tests/` | Tests that need no camera or phone. |
+| `TESTING_ON_WINDOWS.md` | A ready prompt for testing on Windows with Antigravity. |
+
+**Login:** none needed by default. The dashboard only opens on this laptop
+(`127.0.0.1`). To set a password, use Settings → Dashboard access.
+
+## 1. Install on Windows (once)
+
+1. Install **Python 3.10 – 3.13** from https://www.python.org/downloads/.
+   During install, tick **"Add python.exe to PATH"**.
+2. Get this folder onto the laptop (git clone, or download and unzip).
+3. Double-click **`setup.bat`**. It creates a private Python environment in `.venv` and
+   installs the packages (about 1 GB, a few minutes, only the first time).
+
+Or from a terminal in the folder (PowerShell, or the terminal in Antigravity or VS Code):
+
+```bat
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+## 2. Run
+
+Double-click **`start.bat`**. The dashboard opens in your browser at
+**http://localhost:8000**. Keep the black window open. To stop, close it or press Ctrl+C.
+
+From a terminal: `.venv\Scripts\python.exe run.py`
+
+**In Antigravity or VS Code:** open the folder, choose the `.venv` Python interpreter when
+asked, then use **Run → Start Debugging → "Run People Counter"**, or type `.\start.bat`
+in the terminal.
+
+The first camera start downloads the AI model file `yolo11n.pt` (6 MB). After that it starts quickly.
+
+## 3. Using the dashboard
+
+1. Choose **Laptop webcam** or **Phone camera**. For a phone camera, type the address shown
+   in the phone app, for example `http://192.168.1.20:8080/video` (IP Webcam) or
+   `http://192.168.1.20:4747/video` (DroidCam). Press **Start camera**.
+2. Check the yellow line in the video. People must walk across it. Move it with
+   **Counting line position**. The labels `<- IN` / `OUT ->` on the video show the direction.
+3. In **Settings → Alert**, enter the **receiver phone number** (it starts empty), and check the
+   **start time** and **end time**,
+   then press **Save settings**. Changes apply immediately and are saved to `settings.json`.
+4. Open **SMS gateway connection**, enter your gateway phone's details, and press
+   **Send test SMS** to check that it works.
+
+The camera choice is remembered. Next time it starts automatically.
+
+## 4. When is an SMS sent?
+
+During the alert period (default **22:00 → 06:00**), checked every second:
+
+| Situation | SMS |
+|---|---|
+| Before the start time | Nothing. Only counting. |
+| At the start time IN ≠ OUT (someone went in earlier and did not come out) | Alert at the start time |
+| During the period IN becomes ≠ OUT | Alert straight away |
+| The difference changes again (e.g. inside goes from 1 to 2) | Another alert (choose "only once per period" to turn this off) |
+| IN = OUT | No SMS. Optional: one "all clear" SMS at the start time. |
+| SMS fails (phone offline, wrong password) | Error shown in the dashboard and the black window, counting continues, retried after 60 s |
+
+The alerts also work while the camera is stopped: they use the last counts.
+
+Example SMS:
+`People counter ALERT 22:00 19-12-2026: IN and OUT do not match. IN=3, OUT=2, DIFFERENCE=+1 (1 person(s) still inside).`
+
+## 5. Set up the SMS gateway phone
+
+1. On an Android phone with a SIM card, install **SMS Gateway for Android** (https://sms-gate.app).
+2. In the app, turn on **Local Server** and tap **Online**. It shows an address such as
+   `http://192.168.1.30:8080`, a username and a password.
+3. Enter these in the dashboard: **Settings → SMS gateway connection**. Save, then press **Send test SMS**.
+4. Keep the phone on the **same Wi-Fi** as the laptop, with the app running. Turn off battery
+   optimisation for the app so Android does not stop it.
+
+If the same phone is also the camera, IP Webcam and the gateway both use port 8080 by default.
+Change the port in one of the apps.
+
+## 6. Settings reference (`settings.json`)
+
+Most settings can be changed in the dashboard. You can also edit `settings.json` in Notepad
+(restart the program afterwards). If a value is wrong, the program tells you which one.
+
+| Setting | Meaning |
+|---|---|
+| `camera_source_default` | `"webcam"`, `"phone"`, or `""` (choose in the dashboard). If set, the camera starts automatically. |
+| `webcam_index` | Webcam number, usually `0`. Try `1` for a USB camera. |
+| `phone_stream_url` | Phone camera address |
+| `max_failed_reads` | Frames in a row with no picture before the camera counts as disconnected |
+| `model`, `confidence`, `tracker` | AI model (`yolo11n.pt` is fast, `yolo11s.pt` is more accurate), detection threshold 0.05–0.95, tracker |
+| `line_position` | Where the vertical counting line is, from 0.05 (left) to 0.95 (right) |
+| `counting_line` | Advanced: a slanted line `[x1, y1, x2, y2]` (fractions 0–1). `null` = use `line_position`. |
+| `in_direction` | `"left"`: walking left = IN. `"right"`: walking right = IN. |
+| `track_point` | `"bottom"` (feet, best for angled cameras) or `"center"` |
+| `line_margin_px` | Dead zone around the line so someone standing on it is not counted twice |
+| `alert_enabled` | `true` / `false` |
+| `alert_start_time`, `alert_end_time` | 24-hour `"HH:MM"`. The end time may be after midnight. `""` = until midnight. |
+| `alert_repeat` | `"on_change"`: alert again when the difference changes. `"once"`: one alert per period. |
+| `send_all_clear` | `true`: one "all clear" SMS at the start time if IN = OUT |
+| `retry_after_failure_seconds` | Wait before retrying a failed SMS |
+| `receiver_phone_number` | With country code, e.g. `"+91XXXXXXXXXX"`. Separate several numbers with commas. |
+| `sms_gateway_url`, `sms_gateway_endpoint` | Gateway address and path (`/message`) |
+| `sms_gateway_username`, `sms_gateway_password` | Gateway login |
+| `sms_gateway_api_key` | Use instead of username/password if your gateway uses a token |
+| `sms_message_format` | `"text_message"` (current SMS Gateway for Android) or `"legacy"` (older versions) |
+| `sms_timeout_seconds` | How long to wait for the gateway |
+| `dashboard_host`, `dashboard_port` | `127.0.0.1` = this laptop only. Use `0.0.0.0` to open from other devices (then set a password). |
+| `dashboard_password` | Optional dashboard password |
+| `open_browser` | Open the dashboard automatically at start |
+
+`settings.json` holds your SMS password, so it is listed in `.gitignore` and is never published.
+
+## 7. Troubleshooting
+
+- **Webcam does not open:** close Zoom, Teams or the Camera app. Check Windows Settings →
+  Privacy & security → Camera → allow desktop apps.
+- **Phone camera does not open:** open the same address in the browser. If the video does not
+  show there, check the phone app and the Wi-Fi.
+- **IN and OUT are reversed:** change "Walking direction that counts as IN".
+- **"Port 8000 in use":** change `dashboard_port` in `settings.json`.
+- **Windows Firewall prompt:** "Private networks" is enough.
+
+## Tests
+
+```bat
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest
+```

@@ -1,0 +1,8 @@
+# Python packages for People Counter.  Install:  pip install -r requirements.txt
+ultralytics>=8.3.0      # YOLO person detection + ByteTrack tracking (installs PyTorch)
+opencv-python>=4.8      # camera / phone stream
+lap>=0.5.12             # needed by the ByteTrack tracker
+flask>=3.0              # dashboard backend
+waitress>=3.0           # dashboard web server (works well on Windows)
+requests>=2.31          # sends the SMS to the Android gateway app
+numpy>=1.24
