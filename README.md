@@ -87,6 +87,9 @@ Only the handwriting fonts come from Google Fonts; without internet, standard fo
 
 ## 3b. Using the dashboard
 
+On the first visit a small **privacy note** (with a cookie) says what is kept: only the count.
+**Accept** closes it for good on that browser; **More Options** jumps to the dashboard password.
+
 1. Choose **Laptop webcam** or **Phone camera**. For a phone camera, type the address shown
    in the phone app, for example `http://192.168.1.20:8080/video` (IP Webcam) or
    `http://192.168.1.20:4747/video` (DroidCam). Press **Start camera**.

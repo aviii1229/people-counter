@@ -221,14 +221,45 @@ details[open] summary { margin-bottom: 10px; }
 label { display: grid; gap: 4px; align-content: start; font-size: 13px; color: var(--ink-soft); }
 label small { font-size: 12px; color: var(--muted); }
 label.switch { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
-input[type=text], input[type=password], input[type=time], select {
-  font: inherit; color: var(--ink); padding: 9px 12px; border: 1.5px solid var(--field);
-  border-radius: 10px; background: #fff; width: 100%; transition: border-color .2s, box-shadow .2s;
+/* Underline input from Uiverse.io (satyamchaudharydev/fast-dodo-69), classes prefixed uv-.
+   Same look and animation; colours set for the light paper page (the original was white text for a dark page). */
+.uv-input {
+  --width-of-input: 100%;
+  --border-height: 1px;
+  --border-before-color: rgba(29, 26, 23, 0.28);
+  --border-after-color: var(--red);
+  --input-hovered-color: rgba(220, 40, 57, 0.07);
+  position: relative;
+  display: block;
+  width: var(--width-of-input);
 }
-input:hover, select:hover { border-color: #c4b8a8; }
-input:focus-visible, select:focus-visible {
-  outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(220,40,57,.15);
+.uv-input:has(> [hidden]) { display: none; }
+.uv-input > input, .uv-input > select {
+  font-family: inherit;
+  color: var(--ink);
+  font-size: 0.9rem;
+  background-color: transparent;
+  width: 100%;
+  box-sizing: border-box;
+  padding-inline: 0.5em;
+  padding-block: 0.7em;
+  border: none;
+  border-radius: 0;
+  border-bottom: var(--border-height) solid var(--border-before-color);
 }
+.uv-input > select { cursor: pointer; }
+.uv-input-border {
+  position: absolute;
+  background: var(--border-after-color);
+  width: 0%;
+  height: 2px;
+  bottom: 0;
+  left: 0;
+  transition: 0.3s;
+}
+.uv-input > :hover { background: var(--input-hovered-color); }
+.uv-input > :focus { outline: none; }
+.uv-input > :focus ~ .uv-input-border { width: 100%; }
 input[type=range] { width: 100%; accent-color: var(--red); }
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--red); }
 output { color: var(--ink); font-weight: 700; }
@@ -260,7 +291,53 @@ button.primary:disabled { background: var(--red); color: #fff; }
 .toast.err { background: var(--err); color: #fff; }
 .toast[hidden] { display: none; }
 
+/* ---------- privacy note: "Card cookies" from Uiverse.io (ilkhoeri/thin-bobcat-83), Tailwind converted ---------- */
+.uv-cookie {
+  --shadow: rgba(60, 64, 67, 0.3) 0 1px 2px 0, rgba(60, 64, 67, 0.15) 0 2px 6px 2px;
+  position: fixed; left: 24px; bottom: 24px; z-index: 50;
+  width: 80%; max-width: 300px; height: auto; border-radius: 1rem; background: #fff; box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.uv-cookie[hidden] { display: none; }
+.uv-cookie-body {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 2.25rem 1.5rem 1.5rem; position: relative;
+}
+.uv-cookie-icon { position: relative; margin: -4rem auto 2rem; line-height: 0; }
+.uv-cookie-title {
+  margin: 0 auto 0.5rem 0; font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; text-align: left; color: #3f3f46;
+}
+.uv-cookie-text { width: 100%; margin: 0 0 1rem; font-size: 0.875rem; line-height: 1.25rem; text-align: justify; }
+.uv-cookie-link {
+  margin-bottom: 0.5rem; font-size: 0.875rem; line-height: 1.25rem; cursor: pointer; font-weight: 600; color: inherit;
+  text-decoration: underline; text-underline-offset: 2px; transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.uv-cookie-link:hover { color: #634647; }
+.uv-cookie button { box-shadow: none; transform: none; }   /* undo the page's pill-button style */
+.uv-cookie-more {
+  margin: 0 auto 0.5rem 0; padding: 0; border: 0; background: none; border-radius: 0;
+  font-size: 0.875rem; line-height: 1.25rem; color: #52525b; cursor: pointer; font-weight: 600;
+  text-underline-offset: 2px; transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.uv-cookie-more:hover { color: #634647; text-decoration: underline; background: none; }
+.uv-cookie-accept {
+  position: absolute; right: 1.5rem; bottom: 1.5rem; width: max-content; word-break: keep-all;
+  padding: 0.5rem 2rem; border: 0; border-radius: 0.5rem; font-size: 0.875rem; line-height: 1.25rem; font-weight: 600;
+  cursor: pointer; color: #634647; background: #ddad81;
+  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1), background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.uv-cookie-accept:hover { color: #ddad81; background: #634647; }
+.uv-cookie-more:focus-visible, .uv-cookie-accept:focus-visible, .uv-cookie-link:focus-visible { outline: 2px solid #634647; outline-offset: 2px; }
+
+/* ---------- small cute touches ---------- */
+.note:hover { transform: rotate(0deg) translateY(-3px); }
+.note:hover .pin { animation: pin-hop .45s ease-out; }
+@keyframes pin-hop { 40% { transform: translateY(-5px); } 70% { transform: translateY(1px); } }
+.video-card:hover .tape { transform: rotate(-1deg) scaleX(1.04); }
+.tape { transition: transform .3s; }
+
 @media (prefers-reduced-motion: reduce) {
+  .note:hover, .note:hover .pin { transform: none; animation: none; }
   .count-value, .count-card, .note, button { transition: none; }
   .rec::before { animation: none; }
 }

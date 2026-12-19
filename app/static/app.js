@@ -1,5 +1,5 @@
 // People Counter dashboard. Polls /api/status every second and talks to the
-// local backend. Nothing is stored in the browser.
+// local backend. The browser stores only one flag: that the privacy note was closed.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -256,6 +256,22 @@ $("btn-test-sms").addEventListener("click", async (ev) => {
 
 $("video").addEventListener("error", () => {
   if (cameraState === "running") setTimeout(() => setVideo(true), 2000);
+});
+
+// ---------- privacy note ----------
+const PRIVACY_KEY = "people-counter-privacy-ok";
+const privacyCard = $("privacy-card");
+const remembered = () => { try { return localStorage.getItem(PRIVACY_KEY) === "1"; } catch { return false; } };
+if (!remembered()) privacyCard.hidden = false;
+$("privacy-accept").addEventListener("click", () => {
+  try { localStorage.setItem(PRIVACY_KEY, "1"); } catch { /* private mode: just close it */ }
+  privacyCard.hidden = true;
+});
+$("privacy-more").addEventListener("click", () => {
+  const access = $("access-details");   // dashboard password: who may open this page
+  access.open = true;
+  access.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => form.elements.dashboard_password.focus({ preventScroll: true }), 400);
 });
 
 loadSettings();

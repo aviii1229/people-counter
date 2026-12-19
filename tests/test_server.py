@@ -28,6 +28,7 @@ def test_pages_and_static_files(setup):
     assert b'id="uvLoading"' in home and b"uv-wheel-and-hamster" in home   # loader before the dashboard
     dash = client.get("/dashboard").data
     assert b"People Counter" in dash and b'href="/"' in dash
+    assert b'id="privacy-card"' in dash and dash.count(b"uv-input-border") >= 10   # privacy note, underline inputs
     for path in ("/static/app.js", "/static/style.css",
                  "/static/home/vendor/gsap.min.js", "/static/home/vendor/ScrollTrigger.min.js"):
         assert client.get(path).status_code == 200, path
