@@ -412,6 +412,289 @@ body { background: #16131c; font-family: Outfit, system-ui, sans-serif; overflow
 @media (prefers-reduced-motion: reduce) {
   .camera, .camera-top .flash .light, .eye, #hint, #catTail, .bird, .bird svg, .mouse b { animation: none; }
 }
+
+/* ---- loading screen shown between the camera click and the People Counter ----
+   Hamster loader from Uiverse.io (Nawsome/wet-mayfly-23); classes and keyframes use the uv- prefix. */
+.uv-loading {
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 28px;
+  background: radial-gradient(circle at 50% 45%, #3b3150 0%, #1e1a2b 75%);
+  color: #f3ede4; font-family: Outfit, system-ui, sans-serif;
+  opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s;
+}
+.uv-loading.is-on { opacity: 1; visibility: visible; transition: opacity .35s ease; }
+.uv-loading-text { font-size: 16px; letter-spacing: .02em; opacity: .85; }
+.uv-wheel-and-hamster {
+  --dur: 1s;
+  position: relative;
+  width: 12em;
+  height: 12em;
+  font-size: 14px;
+}
+
+.uv-wheel,
+.uv-hamster,
+.uv-hamster div,
+.uv-spoke {
+  position: absolute;
+}
+
+.uv-wheel,
+.uv-spoke {
+  border-radius: 50%;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.uv-wheel {
+  background: radial-gradient(100% 100% at center,hsla(0,0%,60%,0) 47.8%,hsl(0,0%,60%) 48%);
+  z-index: 2;
+}
+
+.uv-hamster {
+  animation: uv-hamster var(--dur) ease-in-out infinite;
+  top: 50%;
+  left: calc(50% - 3.5em);
+  width: 7em;
+  height: 3.75em;
+  transform: rotate(4deg) translate(-0.8em,1.85em);
+  transform-origin: 50% 0;
+  z-index: 1;
+}
+
+.uv-hamster__head {
+  animation: uv-hamsterHead var(--dur) ease-in-out infinite;
+  background: hsl(30,90%,55%);
+  border-radius: 70% 30% 0 100% / 40% 25% 25% 60%;
+  box-shadow: 0 -0.25em 0 hsl(30,90%,80%) inset,
+		0.75em -1.55em 0 hsl(30,90%,90%) inset;
+  top: 0;
+  left: -2em;
+  width: 2.75em;
+  height: 2.5em;
+  transform-origin: 100% 50%;
+}
+
+.uv-hamster__ear {
+  animation: uv-hamsterEar var(--dur) ease-in-out infinite;
+  background: hsl(0,90%,85%);
+  border-radius: 50%;
+  box-shadow: -0.25em 0 hsl(30,90%,55%) inset;
+  top: -0.25em;
+  right: -0.25em;
+  width: 0.75em;
+  height: 0.75em;
+  transform-origin: 50% 75%;
+}
+
+.uv-hamster__eye {
+  animation: uv-hamsterEye var(--dur) linear infinite;
+  background-color: hsl(0,0%,0%);
+  border-radius: 50%;
+  top: 0.375em;
+  left: 1.25em;
+  width: 0.5em;
+  height: 0.5em;
+}
+
+.uv-hamster__nose {
+  background: hsl(0,90%,75%);
+  border-radius: 35% 65% 85% 15% / 70% 50% 50% 30%;
+  top: 0.75em;
+  left: 0;
+  width: 0.2em;
+  height: 0.25em;
+}
+
+.uv-hamster__body {
+  animation: uv-hamsterBody var(--dur) ease-in-out infinite;
+  background: hsl(30,90%,90%);
+  border-radius: 50% 30% 50% 30% / 15% 60% 40% 40%;
+  box-shadow: 0.1em 0.75em 0 hsl(30,90%,55%) inset,
+		0.15em -0.5em 0 hsl(30,90%,80%) inset;
+  top: 0.25em;
+  left: 2em;
+  width: 4.5em;
+  height: 3em;
+  transform-origin: 17% 50%;
+  transform-style: preserve-3d;
+}
+
+.uv-hamster__limb--fr,
+.uv-hamster__limb--fl {
+  clip-path: polygon(0 0,100% 0,70% 80%,60% 100%,0% 100%,40% 80%);
+  top: 2em;
+  left: 0.5em;
+  width: 1em;
+  height: 1.5em;
+  transform-origin: 50% 0;
+}
+
+.uv-hamster__limb--fr {
+  animation: uv-hamsterFRLimb var(--dur) linear infinite;
+  background: linear-gradient(hsl(30,90%,80%) 80%,hsl(0,90%,75%) 80%);
+  transform: rotate(15deg) translateZ(-1px);
+}
+
+.uv-hamster__limb--fl {
+  animation: uv-hamsterFLLimb var(--dur) linear infinite;
+  background: linear-gradient(hsl(30,90%,90%) 80%,hsl(0,90%,85%) 80%);
+  transform: rotate(15deg);
+}
+
+.uv-hamster__limb--br,
+.uv-hamster__limb--bl {
+  border-radius: 0.75em 0.75em 0 0;
+  clip-path: polygon(0 0,100% 0,100% 30%,70% 90%,70% 100%,30% 100%,40% 90%,0% 30%);
+  top: 1em;
+  left: 2.8em;
+  width: 1.5em;
+  height: 2.5em;
+  transform-origin: 50% 30%;
+}
+
+.uv-hamster__limb--br {
+  animation: uv-hamsterBRLimb var(--dur) linear infinite;
+  background: linear-gradient(hsl(30,90%,80%) 90%,hsl(0,90%,75%) 90%);
+  transform: rotate(-25deg) translateZ(-1px);
+}
+
+.uv-hamster__limb--bl {
+  animation: uv-hamsterBLLimb var(--dur) linear infinite;
+  background: linear-gradient(hsl(30,90%,90%) 90%,hsl(0,90%,85%) 90%);
+  transform: rotate(-25deg);
+}
+
+.uv-hamster__tail {
+  animation: uv-hamsterTail var(--dur) linear infinite;
+  background: hsl(0,90%,85%);
+  border-radius: 0.25em 50% 50% 0.25em;
+  box-shadow: 0 -0.2em 0 hsl(0,90%,75%) inset;
+  top: 1.5em;
+  right: -0.5em;
+  width: 1em;
+  height: 0.5em;
+  transform: rotate(30deg) translateZ(-1px);
+  transform-origin: 0.25em 0.25em;
+}
+
+.uv-spoke {
+  animation: uv-spoke var(--dur) linear infinite;
+  background: radial-gradient(100% 100% at center,hsl(0,0%,60%) 4.8%,hsla(0,0%,60%,0) 5%),
+		linear-gradient(hsla(0,0%,55%,0) 46.9%,hsl(0,0%,65%) 47% 52.9%,hsla(0,0%,65%,0) 53%) 50% 50% / 99% 99% no-repeat;
+}
+
+@keyframes uv-hamster {
+  from, to {
+    transform: rotate(4deg) translate(-0.8em,1.85em);
+  }
+
+  50% {
+    transform: rotate(0) translate(-0.8em,1.85em);
+  }
+}
+
+@keyframes uv-hamsterHead {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(0);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes uv-hamsterEye {
+  from, 90%, to {
+    transform: scaleY(1);
+  }
+
+  95% {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes uv-hamsterEar {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(0);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(12deg);
+  }
+}
+
+@keyframes uv-hamsterBody {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(0);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes uv-hamsterFRLimb {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(50deg) translateZ(-1px);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(-30deg) translateZ(-1px);
+  }
+}
+
+@keyframes uv-hamsterFLLimb {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(-30deg);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(50deg);
+  }
+}
+
+@keyframes uv-hamsterBRLimb {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(-60deg) translateZ(-1px);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(20deg) translateZ(-1px);
+  }
+}
+
+@keyframes uv-hamsterBLLimb {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(20deg);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(-60deg);
+  }
+}
+
+@keyframes uv-hamsterTail {
+  from, 25%, 50%, 75%, to {
+    transform: rotate(30deg) translateZ(-1px);
+  }
+
+  12.5%, 37.5%, 62.5%, 87.5% {
+    transform: rotate(10deg) translateZ(-1px);
+  }
+}
+
+@keyframes uv-spoke {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(-1turn);
+  }
+}
 </style>
 </head>
 <body>
@@ -814,6 +1097,28 @@ body { background: #16131c; font-family: Outfit, system-ui, sans-serif; overflow
   <p class="uv-tip">Hover or tap the card</p>
 </dialog>
 
+<!-- loading screen: shown for a moment after the camera is clicked, then the People Counter opens -->
+<div class="uv-loading" id="uvLoading" aria-hidden="true">
+  <div aria-label="Orange and tan hamster running in a metal wheel" role="img" class="uv-wheel-and-hamster">
+    <div class="uv-wheel"></div>
+    <div class="uv-hamster">
+      <div class="uv-hamster__body">
+        <div class="uv-hamster__head">
+          <div class="uv-hamster__ear"></div>
+          <div class="uv-hamster__eye"></div>
+          <div class="uv-hamster__nose"></div>
+        </div>
+        <div class="uv-hamster__limb uv-hamster__limb--fr"></div>
+        <div class="uv-hamster__limb uv-hamster__limb--fl"></div>
+        <div class="uv-hamster__limb uv-hamster__limb--br"></div>
+        <div class="uv-hamster__limb uv-hamster__limb--bl"></div>
+        <div class="uv-hamster__tail"></div>
+      </div>
+    </div>
+    <div class="uv-spoke"></div>
+  </div>
+  <div class="uv-loading-text">Opening the People Counter…</div>
+</div>
 <!-- GSAP 3.12.5, served from this project so the page also works without internet -->
 <script src="/static/home/vendor/gsap.min.js"></script>
 <script src="/static/home/vendor/ScrollTrigger.min.js"></script>
@@ -845,10 +1150,23 @@ body { background: #16131c; font-family: Outfit, system-ui, sans-serif; overflow
 
   /* ---- People Counter link: clicking the camera opens the dashboard ----
      Only once the camera is on screen: before that it is invisible but still covers the page. */
+  const loading = document.getElementById("uvLoading");
+  const LOADER_MS = 2000;   // how long the hamster runs before the People Counter opens
+  let opening = false;
   const openCounter = () => {
-    if (gsap.getProperty(stage, "opacity") < 0.95) return;
-    location.href = "/dashboard";
+    if (opening || gsap.getProperty(stage, "opacity") < 0.95) return;
+    opening = true;
+    loading.classList.add("is-on");
+    loading.setAttribute("aria-hidden", "false");
+    setTimeout(() => { location.href = "/dashboard"; }, LOADER_MS);
   };
+  // coming back with the browser's Back button restores this page from memory: hide the loader again
+  addEventListener("pageshow", e => {
+    if (!e.persisted) return;
+    opening = false;
+    loading.classList.remove("is-on");
+    loading.setAttribute("aria-hidden", "true");
+  });
   camera.setAttribute("role", "link");
   camera.setAttribute("tabindex", "0");
   camera.setAttribute("aria-label", "Open the People Counter");

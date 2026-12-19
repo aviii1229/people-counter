@@ -77,7 +77,7 @@ The first camera start downloads the AI model file `yolo11n.pt` (6 MB). After th
 
 | Address | Page |
 |---|---|
-| http://localhost:8000/ | **Main page.** Scroll to the end, then **click the camera** to open the counter. |
+| http://localhost:8000/ | **Main page.** Scroll to the end, then **click the camera**: a running-hamster loading screen shows for 2 seconds, then the counter opens. |
 | http://localhost:8000/dashboard | **People Counter dashboard.** "← Home" goes back to the main page. |
 
 The main page uses two photos in `app/static/home/`: **`lake.webp`** and **`lake-blur.webp`**

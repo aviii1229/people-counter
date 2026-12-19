@@ -25,6 +25,7 @@ def test_pages_and_static_files(setup):
     home = client.get("/").data
     assert b"Bring it into focus." in home and b'location.href = "/dashboard"' in home
     assert b"/static/home/vendor/gsap.min.js" in home
+    assert b'id="uvLoading"' in home and b"uv-wheel-and-hamster" in home   # loader before the dashboard
     dash = client.get("/dashboard").data
     assert b"People Counter" in dash and b'href="/"' in dash
     for path in ("/static/app.js", "/static/style.css",
